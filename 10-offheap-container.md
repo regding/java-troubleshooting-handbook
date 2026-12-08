@@ -98,9 +98,10 @@ flowchart TD
 
 | JDK 版本 | 感知能力 |
 |---------|---------|
-| ≤8u131 | 完全不感知 cgroup，按宿主机 CPU/内存自适配 → 经典事故源 |
-| 8u191+（Backport of JDK10 JEP 298 系修复） | 完整感知 cpu/memory limit，UseContainerSupport 默认开启 |
-| JDK 10+ | JEP 298 原生支持；`Runtime.availableProcessors()` 返回 cgroup 配额 |
+| ≤8u121 | 完全不感知 cgroup，按宿主机 CPU/内存自适配 → 经典事故源 |
+| 8u131–8u190 | 仅「可选」内存感知且需手工开启：JDK-8170888 实验性 `UseCGroupMemoryLimitForHeap`（`-XX:+UnlockExperimentalVMOptions -XX:+UseCGroupMemoryLimitForHeap`）；CPU 仍按宿主机 |
+| 8u191+ | 默认完整感知 cpu/memory limit：JDK-8146115 的 8u191 回移（JDK-8207352），`UseContainerSupport` 默认开启 |
+| JDK 10+ | JDK-8146115 原生落地（Fix Version 10）；`Runtime.availableProcessors()` 返回 cgroup 配额 |
 
 所以「容器里 JVM 把宿主机 128 核当自己的核数」只发生在老版本——GC 线程数、ForkJoinPool.commonPool 并行度全部按核数膨胀，小 limit 容器直接被拖死。升级到 8u191+ 是治本，`-XX:ActiveProcessorCount=n` 是应急手动指定。
 
@@ -126,7 +127,10 @@ jcmd 1 VM.flags | grep -o 'MaxHeapSize=[^ ]*'
 **现象**：RT 毛刺、压测吞吐上不去，但应用日志干净、GC 正常、CPU 使用率看着还「不高」。**根因**：CFS 配额机制——limit=2 核时每 100ms 周期只允许消耗 200ms CPU 时间，多线程瞬间用光配额后**全体线程被冻结到下个周期**。
 
 ```bash
-cat /sys/fs/cgroup/cpu.stat      # cgroup v1; v2 在 /sys/fs/cgroup/<path>/cpu.stat
+# 版本判断:test -f /sys/fs/cgroup/cgroup.controllers 存在即 v2;否则看 /proc/self/cgroup(0:: 开头的行=v2)
+# cgroup v2(统一层级):/sys/fs/cgroup/cpu.stat          # 容器根常即自身 cgroup;子组为 /sys/fs/cgroup/<path>/cpu.stat
+# cgroup v1(cpu 控制器):/sys/fs/cgroup/cpu/<path>/cpu.stat  # <path> 见 /proc/self/cgroup 中 cpu 行;cpu,cpuacct 合挂时目录为 cpu,cpuacct
+cat /sys/fs/cgroup/cpu.stat
 # nr_periods   :总周期数
 # nr_throttled :被限流的周期数  ←关键指标
 # throttled_time/nr_throttled :平均每次被冻结多久
@@ -177,7 +181,7 @@ watch io.netty.util.internal.PlatformDependent usedDirectMemory -n 1
 | Xmx 设为容器 limit 的 100% | 堆外全家桶没空间，必 OOMKill；堆 ≤limit 的 75% |
 | NMT 能看到所有 native 内存 | JNI malloc 和部分 Netty 内存绕过记账；NMT 干净≠真干净 |
 | RSS 大就是泄漏 | glibc arena/一次性映射也撑大 RSS；先看斜率再定性 |
-| 老 JDK 在容器里没问题 | ≤8u131 不感知 cgroup，GC 线程按宿主机核数膨胀；至少升 8u191+ |
+| 老 JDK 在容器里没问题 | ≤8u121 完全不感知 cgroup、GC 线程按宿主机核数膨胀；8u131–8u190 还要手工开实验性内存感知；至少升 8u191+ |
 | CPU 用率不高就没瓶颈 | CFS quota 下 throttling 时使用率反而不饱和；看 nr_throttled |
 | Netty LEAK 日志可以忽略 | 每条都是真实的释放遗漏；量大后直接演化为 DirectMemory OOM |
 
@@ -199,7 +203,7 @@ watch io.netty.util.internal.PlatformDependent usedDirectMemory -n 1
 
 **Q4：Netty 的 ByteBuf 为什么要有引用计数？和 JVM GC 什么关系？（追问：leak detection 原理是什么？）**
 
-答：ByteBuf 是堆外内存的直接包装，GC 只管 Java 对象壳，native 内存在对象不可达后要等 Cleaner/PhantomReference 兜底才释放——延迟不可控且依赖 GC 时机。引用计数把释放时机交给代码显式控制：retain()+1，release()-1 归零即归还内存池，确定性高、复用率高。追问：leak detection 利用弱引用：Buf 创建时生成 PhantomReference 挂入追踪集，GC 回收后检查 refCnt 是否已归零——未归零说明「对象都没了还没释放」，报告 RECENT/ADVANCED 等级的访问记录堆栈帮定位遗漏点；paranoid 级全量追踪故开销大，仅排障开。
+答：ByteBuf 是堆外内存的直接包装，GC 只管 Java 对象壳，native 内存要等 Cleaner/引用回收链兜底才释放——延迟不可控且依赖 GC 时机。引用计数把释放时机交给代码显式控制：retain()+1，release()-1 归零即归还内存池，确定性高、复用率高。追问：leak detection 用的是**弱引用**：Netty 的 `DefaultResourceLeak` 继承 `WeakReference<Object>` 并挂到一个 `ReferenceQueue` 上，Buf 创建时登记、访问时 `record()` 记录访问栈，GC 回收后引用入队、检查 refCnt 是否已归零——未归零说明「对象都没了还没释放」，随 `close()`/入队清理并报告 RECENT/ADVANCED 等级的访问记录堆栈帮定位遗漏点（`PhantomReference` 不是常规泄漏追踪机制）；paranoid 级全量追踪故开销大，仅排障开。
 
 **Q5：如何估算一个 Java 微服务的容器内存规格？（追问：给出参数模板。）**
 
@@ -214,7 +218,7 @@ watch io.netty.util.internal.PlatformDependent usedDirectMemory -n 1
 | 进程内存构成 | 堆+元空间+栈+CodeCache+GC开销+DirectBuffer+JNI；Xmx 只管第一项 |
 | RSS 公式 | ≈Xmx+Meta+线程数×Xss+CodeCache+Direct+~200M 杂项；limit 再 ×1.25 |
 | 137 处理链 | dmesg 确认 OOM Killer → 算账分摊 → 封顶无界项 → 泄漏另查 |
-| 容器感知分界 | ≤8u131 不感知；8u191+/JDK10(JEP298) 完整感知；ActiveProcessorCount 应急 |
+| 容器感知分界 | ≤8u121 不感知；8u131–8u190 仅实验性内存感知(需手工开)；8u191+(JDK-8146115 回移)/JDK10 起完整感知；ActiveProcessorCount 应急 |
 | MaxRAMPercentage | 容器首选而非写死 Xmx；75% 给堆外留活路 |
 | NMT 边界 | summary/detail 分账，baseline/diff 看增量；看不到 JNI 与部分 Netty |
 | pmap 特征 | 64MB 匿名块=glibc arena；MALLOC_ARENA_MAX=2 或 jemalloc |

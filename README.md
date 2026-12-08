@@ -21,7 +21,7 @@ flowchart LR
     C --> D["定位手段<br/>命令/工具/参数"]
     D --> E["原理解析<br/>为什么会发生"]
     E --> F["解决方案<br/>止血 + 根治 + 预防"]
-    F --> G["13-生产案例集<br/>真实案例印证"]
+    F --> G["11-生产案例集<br/>真实案例印证"]
 ```
 
 每个问题域一章，每章统一结构：
@@ -55,7 +55,7 @@ flowchart LR
 | [00-快速索引](00-quick-index.md) | 症状→原因→命令→章节 的总路由表，手册入口 | OOM/CPU/FGC/卡死 对照 |
 | [01-排查方法论与工具箱](01-methodology-toolbox.md) | 排查四步法、止血优先原则、jcmd/jstat/jmap/jstack/JFR、Arthas、MAT、async-profiler 工具矩阵 | 工具选型 |
 | [02-JVM运行时内存区域](02-memory-regions.md) | 堆/栈/元空间/代码缓存/直接内存布局，对象分配路径，内存水位怎么看 | 内存模型 |
-| [03-OOM场景全景](03-oom-scenarios.md) | 8 种 OOM 的报错原文、根因分类、定位命令、解决方案对照 | heap space/metaspace/thread/direct buffer |
+| [03-OOM场景全景](03-oom-scenarios.md) | 7 种 OOM 的报错原文、根因分类、定位命令、解决方案对照 | heap space/metaspace/thread/direct buffer |
 | [04-内存泄漏](04-memory-leak.md) | 泄漏 vs 正常缓存、经典泄漏模式 Top10、MAT 支配树实操、泄漏判定标准 | MAT/dominator tree |
 | [05-GC基础与收集器演进](05-gc-fundamentals.md) | 分代假说、三色标记、安全点、CMS→G1→ZGC/Shenandoah 演进与选型 | 三色标记/写屏障 |
 | [06-GC问题定位与调优](06-gc-tuning.md) | YGC 频繁/FGC 频繁/长停顿三大问题的定位流程、G1/ZGC 调优参数实战、GC 日志解读 | GC日志/停顿毛刺 |
@@ -63,7 +63,7 @@ flowchart LR
 | [08-线程与锁问题](08-thread-lock.md) | 死锁四条件与检测、线程池打满/拒绝策略、线程暴涨、服务假死 | jstack/死锁/线程池 |
 | [09-类加载与元空间](09-classloading-metaspace.md) | 双亲委派、类加载器泄漏、动态类生成膨胀、NCDFE/CNFE 区分 | ClassLoader/元空间 |
 | [10-堆外内存与容器环境](10-offheap-container.md) | DirectBuffer/Netty 堆外泄漏定位、K8s 内存 limit 与 OOMKilled(137)、CPU throttling、容器感知参数 | Netty/OOMKilled/throttle |
-| [11-生产案例集](11-production-cases.md) | 15+ 个真实案例：症状→排查过程→根因→修复，含复盘要点 | 真实案例 |
+| [11-生产案例集](11-production-cases.md) | 10 个真实案例：症状→排查过程→根因→修复，含复盘要点（持续补充中） | 真实案例 |
 | [12-JVM参数速查](12-jvm-flags.md) | 常用/易错参数表、容器推荐基线、各 JDK 版本默认值变化、危险参数黑名单 | 参数基线 |
 | [13-附录·资料与版本事实](13-appendix-references.md) | JDK 版本时间线、GC 演进大事记（联网核实）、参考资料索引 | 版本事实 |
 
@@ -107,24 +107,24 @@ flowchart TD
 
 | 文件 | 行数 | 状态 |
 |------|------|------|
-| README.md | 116 | ✅ 完成 |
-| 00-quick-index.md | 192 | ✅ 完成（含 5 张决策流程图） |
-| 01-methodology-toolbox.md | 303 | ✅ 完成 |
-| 02-memory-regions.md | 223 | ✅ 完成 |
-| 03-oom-scenarios.md | 278 | ✅ 完成 |
-| 04-memory-leak.md | 170 | ✅ 完成 |
-| 05-gc-fundamentals.md | 220 | ✅ 完成 |
-| 06-gc-tuning.md | 237 | ✅ 完成 |
-| 07-cpu-hot.md | 188 | ✅ 完成 |
-| 08-thread-lock.md | 291 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死） |
-| 09-classloading-metaspace.md | 186 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE） |
-| 10-offheap-container.md | 222 | ✅ 完成（NMT/OOMKilled/throttling/Netty） |
-| 11-production-cases.md | 172 | ✅ 完成（10 个真实案例复盘+方法论） |
-| 12-jvm-flags.md | 151 | ✅ 完成（参数表/容器基线/黑名单/版本变化） |
-| 13-appendix-references.md | 77 | ✅ 完成（联网核实版本事实+来源索引） |
-| 合并版完整文件 | 3080 | ✅ 已生成 |
+| README.md | 158 | ✅ 完成|
+| 00-quick-index.md | 199 | ✅ 完成（含 5 张决策流程图）|
+| 01-methodology-toolbox.md | 313 | ✅ 完成|
+| 02-memory-regions.md | 230 | ✅ 完成|
+| 03-oom-scenarios.md | 284 | ✅ 完成|
+| 04-memory-leak.md | 177 | ✅ 完成|
+| 05-gc-fundamentals.md | 227 | ✅ 完成|
+| 06-gc-tuning.md | 244 | ✅ 完成|
+| 07-cpu-hot.md | 195 | ✅ 完成|
+| 08-thread-lock.md | 297 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
+| 09-classloading-metaspace.md | 194 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
+| 10-offheap-container.md | 232 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
+| 11-production-cases.md | 178 | ✅ 完成（10 个真实案例复盘+方法论）|
+| 12-jvm-flags.md | 166 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
+| 13-appendix-references.md | 89 | ✅ 完成（联网核实版本事实+来源索引）|
+| 合并版完整文件 | 3130 | ✅ 已生成|
 
-全库合计约 **3000+ 行**、**36 张 mermaid 图**，全部章节按统一结构交付。
+全库章节合计 **3,025 行**（14 章，README 158 行，合并版 3130 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
 
 ---
 
@@ -153,5 +153,5 @@ flowchart TD
 ## 维护约定
 
 - 内容以 **JDK 8 / 11 / 17 / 21 / 25** 为主基线（生产主流 LTS），新特性标注适用版本起始。
-- 所有版本号、JEP 编号、工具版本均经联网核实（2026-08），核实记录见 `13-附录`。
+- 所有版本号、JEP 编号、工具版本均经联网核实（2026-12 复核），核实记录见 `13-附录`。
 - 案例来自公开技术社区（美团技术团队、阿里云开发者社区、HeapDump 社区等），均已注明出处。

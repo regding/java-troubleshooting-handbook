@@ -1,8 +1,8 @@
 
 [⬅️ 上一章](10-offheap-container.md) · [📖 返回目录](README.md) · [➡️ 下一章](12-jvm-flags.md)
-# 11 · 生产案例集：15 个真实故障复盘
+# 11 · 生产案例集：10 个真实故障复盘
 
-> **本章定位**：前 10 章的方法论落到真实战场。每个案例按「症状→排查→根因→修复→复盘要点」组织，全部来自公开技术社区的一线实践（美团、阿里云、HeapDump 社区、个人博客），出处逐一注明。读案例的目的是**建立「症状→第一反应」的条件反射**，面试讲案例时能体现完整排查链路。
+> **本章定位**：前 10 章的方法论落到真实战场。每个案例按「症状→排查→根因→修复→复盘要点」组织，素材全部来自公开技术社区的一线实践（美团、阿里云、HeapDump 社区、个人博客）。**来源口径**：案例 1 给出具体文章链接，其余为公开社区案例综合（各节「来源」行注明类型），并非逐篇可核验的单一出处。读案例的目的是**建立「症状→第一反应」的条件反射**，面试讲案例时能体现完整排查链路。
 
 ---
 
@@ -21,7 +21,7 @@
 | 9 | 下游 hang 死拖垮连接池（假死） | 线程假死 | 08 §8.6 |
 | 10 | ThreadLocal 泄漏 + 类加载器无法卸载 | 泄漏/类加载 | 09 §9.3 |
 
-> 案例细节持续补充中；以下为已核实出处的完整版。
+> 本章当前收录 **10 个案例**（索引见 11.1），持续补充中；各节「来源」行标注该案的来源类型。
 
 ---
 
@@ -66,7 +66,7 @@
 **来源**：HeapDump 社区《Metaspace 内存泄漏》系列案例综合
 
 - **症状**：规则引擎服务每两周左右 Metaspace OOM；FGC 后元空间只降一点点继续涨。
-- **排查**：`jcmd GC.class_loader_stats` 发现数千个 GroovyClassLoader 实例、每个加载了几十个脚本类 → MAT Duplicate Classes 显示同名规则类重复上百次 → 对某个 GroovyClassLoader 做 Path to GC Roots：被业务静态 Map 缓存钉住（缓存 key 是规则 ID，value 连着旧加载器编译产物）。
+- **排查**：`jcmd VM.classloader_stats` 发现数千个 GroovyClassLoader 实例、每个加载了几十个脚本类 → MAT Duplicate Classes 显示同名规则类重复上百次 → 对某个 GroovyClassLoader 做 Path to GC Roots：被业务静态 Map 缓存钉住（缓存 key 是规则 ID，value 连着旧加载器编译产物）。
 - **根因**：每次规则热更新都新建加载器重新编译脚本，但旧版本被缓存引用无法回收——Class 钉住 Loader，Loader 钉住整套元数据。
 - **修复**：规则更新时显式移除旧缓存项并释放旧加载器；Groovy 引擎设置脚本编译结果复用；MaxMetaspaceSize 封顶提前暴露问题。
 - **复盘要点**：「动态生成类」的服务必须回答一个问题——**旧类和旧加载器由谁在什么时候释放？** 答不出来就是定时炸弹。
@@ -78,7 +78,7 @@
 **来源**：Kubernetes 社区与各大厂容器化迁移复盘综合
 
 - **症状**：JVM 从物理机迁入 K8s 后每天被杀数次；应用日志干净没有任何 OOM 记录；`kubectl describe pod` 显示 `Last State: OOMKilled, Exit Code: 137`。
-- **排查**：dmesg 确认 oom-killer 出手 → RSS 峰值 ≈ limit；账本核算：Xmx=limit×90%（照搬物理机习惯），加上元空间 200M + 栈 300M + CodeCache 240M + DirectBuffer，堆外直接溢出 → 且基础镜像是 JDK 8u111（≤8u131 不感知 cgroup，GC 线程按宿主机 64 核配置）。
+- **排查**：dmesg 确认 oom-killer 出手 → RSS 峰值 ≈ limit；账本核算：Xmx=limit×90%（照搬物理机习惯），加上元空间 200M + 栈 300M + CodeCache 240M + DirectBuffer，堆外直接溢出 → 且基础镜像是 JDK 8u111（≤8u121 完全不感知 cgroup，GC 线程按宿主机核数开满，堆外又没封顶，两项叠加）。
 - **根因**：双重问题——Xmx 占比过大挤掉堆外 + 老 JDK 感知错误核数导致线程/GC 过度配置。
 - **修复**：升级 8u191+；`-XX:MaxRAMPercentage=75 -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=512m`；limit 调整为峰值 RSS×1.25；working set 80% 告警。
 - **复盘要点**：容器化不是「打包成镜像」就完了——**内存预算表必须重做，JDK 版本是第一检查项**。
@@ -164,7 +164,7 @@
 | 正则回溯案 | 嵌套量词+未覆盖字符=CPU 打满；独占模式根治 |
 | 锁风暴案 | BLOCKED 集中同一地址→查持锁者栈顶；锁内禁 IO |
 | 无界队列案 | FixedThreadPool+慢下游=慢性 OOM；有界队列是神经末梢 |
-| 元空间泄漏案 | 动态类服务必答「旧 Loader 谁释放」；GC.class_loader_stats 一眼定位 |
+| 元空间泄漏案 | 动态类服务必答「旧 Loader 谁释放」；jcmd VM.classloader_stats 一眼定位 |
 | 137 案 | Xmx≤75% limit+封顶无界项+JDK≥8u191 三件套 |
 | Netty 泄漏案 | 异常路径漏 release 最隐蔽；paranoid 档抓现行 |
 | Humongous 案 | 周期性毛刺先对齐定时任务；G1 先查大对象 |

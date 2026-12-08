@@ -30,7 +30,7 @@
 ### 12.2 GC 日志参数的版本分界（高频坑）
 
 ```bash
-# JDK 8 写法(在 11+ 已移除,混用直接启动失败)
+# JDK 8 写法(PrintGCDateStamps 等已移除,11+ 混用直接启动失败;PrintGCDetails/-Xloggc 仅废弃+告警)
 -XX:+PrintGCDetails -XX:+PrintGCDateStamps -Xloggc:/var/log/gc.log
 # JDK 9+ 统一写法(-Xlog 是统一日志框架)
 -Xlog:gc*,safepoint:file=/var/log/gc.log:time,uptime,level,tags:filecount=5,filesize=50m
@@ -43,7 +43,15 @@
 | 安全点 | PrintSafepointStatistics | -Xlog:safepoint |
 | 类加载 | -verbose:class | -Xlog:class+load |
 
-> 面试常考：为什么老参数在 JDK11 报 `Unrecognized VM option`？因为 JEP 158/JEP 271 重构了日志体系，旧 Print* 开关被移除而非废弃。迁移工具 `jcmd PID print_flags` 可对照当前生效值。
+> 面试常考：为什么老参数在 JDK11 报 `Unrecognized VM option`？JEP 158/JEP 271 重构了日志体系，但旧 Print* 开关要分三类看，不能一刀切：
+>
+> | 类别 | 例子 | JDK 11+ 表现 |
+> |------|------|--------------|
+> | **removed**（已移除） | `PrintGCDateStamps`、`PrintGCTimeStamps`、`UseGCLogFileRotation`、`NumberOfGCLogFiles`、`GCLogFileSize` | `Unrecognized VM option`，直接启动失败 |
+> | **deprecated**（仍生效+告警） | `PrintGCDetails`、`-Xloggc` | 能启动，但打印 deprecated 警告并自动翻译为 `-Xlog`（11/17/21 均如此） |
+> | **obsolete**（被忽略） | 部分历史开关 | 启动时打印 `Ignoring obsolete option` 后忽略 |
+>
+> 迁移时用 `jcmd PID VM.flags -all` 对照当前生效值；`jcmd PID help` 可列出该进程实际支持的全部诊断命令自查（jcmd 没有 `print_flags` 这个命令）。
 
 ---
 
@@ -90,15 +98,15 @@
 
 | 变化点 | 版本 | 说明 |
 |--------|------|------|
-| G1 成为默认 GC | JDK 9（JEP 248） | 8 及以前 server 默认 Parallel GC |
+| G1 成为默认 GC | JDK 9（JEP 248）→ JDK 27（JEP 523） | 8 及以前 server 默认 Parallel GC；9–26 默认 G1（受限环境仍会选 Serial）；**JDK 27 起所有环境默认 G1**（含原 Serial 场景） |
 | CMS 废弃→移除 | JDK 9（JEP 291）→14（JEP 363） | UseConcMarkSweepGC 先警告后报错 |
 | 偏向锁默认禁用→废弃 | JDK 15（JEP 374） | 「偏向锁提速」结论已过时 |
 | ZGC 实验→正式 | JDK 11（JEP 333）→15（JEP 377） | 分代 ZGC 于 21 引入(JEP439)、23 成默认模式(JEP474) |
-| Shenandoah 分代转正 | JDK 25（JEP 521） | 默认仍单代 |
-| 容器感知 | 8u191+/10（JEP 298） | 老版本是容器事故之源 |
-| RMI 的分布式 GC 改动、字符串去重等微调 | 各版本不一 | 以 `jcmd print_flags -all` 实测为准 |
+| Shenandoah 分代转正 | JDK 25（JEP 521） | 25–27 默认仍单代；JEP 535（**28**）把默认改为分代，`satb` 模式被标记废弃并告警 |
+| 容器感知 | 8u131 实验内存感知 → 8u191+/JDK 10 完整感知（JDK-8146115） | 老版本是容器事故之源；JEP 298 与容器无关（旧稿误引） |
+| RMI 的分布式 GC 改动、字符串去重等微调 | 各版本不一 | 以 `jcmd PID VM.flags -all` 实测为准（`jcmd PID help` 列出可用命令） |
 
-> 版本事实均经 openjdk.org JEP 页面核实（2026-08），详见 13-附录。
+> 版本事实以 openjdk.org JEP 页面为准：初次核实 2026-08，JEP 298 归属、JEP 523/535、容器感知条目已于 2026-12-08 复核，详见 13-附录。
 
 ---
 
@@ -111,7 +119,7 @@
 | DisableExplicitGC 无副作用 | DirectBuffer 兜底回收被废，堆外 OOM 风险陡增 |
 | G1 一定要配 Xmn 调新生代 | 相反：显式新生代破坏 G1 自适应模型 |
 | GC 日志开销大不能开 | 异步落盘开销 <1%；「出事才开」等于没有黑匣子 |
-| 新参数老 JDK 通吃 | 日志/GC 参数跨版本差异大，升级前先跑 `print_flags` 对比 |
+| 新参数老 JDK 通吃 | 日志/GC 参数跨版本差异大，升级前先跑 `jcmd PID VM.flags -all` 对比 |
 
 ---
 
@@ -135,7 +143,7 @@
 
 **Q5：容器里 JVM 显示的可用处理器数量和实际不符，会有什么后果？（追问：哪些行为受它影响？）**
 
-答：availableProcessors() 决定了大量运行时决策：GC 并行线程数、JIT 编译线程数、ForkJoinPool.commonPool 并行度、Tomcat 默认线程公式等。老 JDK(≤8u131) 不感知 cgroup，在 64 核宿主机上这些全部按 64 配置，而容器 limit 可能只有 2 核——线程过多加剧 throttling，上下文切换暴涨。追问：修复路径：升级到感知版本；应急 -XX:ActiveProcessorCount 手动指定；验证 jcmd PID System.print_properties 或打印 Runtime.availableProcessors() 确认与 quota 一致。
+答：availableProcessors() 决定了大量运行时决策：GC 并行线程数、JIT 编译线程数、ForkJoinPool.commonPool 并行度、Tomcat 默认线程公式等。老 JDK(≤8u190 不感知 CPU 配额，8u191+/10 起才感知) 在 64 核宿主机上这些全部按 64 配置，而容器 limit 可能只有 2 核——线程过多加剧 throttling，上下文切换暴涨。追问：修复路径：升级到感知版本；应急 -XX:ActiveProcessorCount 手动指定；验证 `jcmd PID VM.system_properties` 或打印 Runtime.availableProcessors() 确认与 quota 一致。
 
 ---
 
@@ -146,7 +154,7 @@
 | 参数哲学 | 少即是多；默认优先；每次改动带前后数据 |
 | 容器四件套 | RAMPercentage75 + Meta 封顶 + Direct 封顶 + JDK≥8u191 |
 | 排障三开关 | gc* 日志 / HeapDumpOnOOM / NMT——平时常开当黑匣子 |
-| 日志版本分界 | JDK8 Print* vs 9+ -Xlog 统一框架；混用直接启动失败 |
+| 日志版本分界 | JDK8 Print* vs 9+ -Xlog 统一框架；其中 PrintGCDateStamps/UseGCLogFileRotation 等 11+ 已移除（混用直接启动失败），PrintGCDetails/-Xloggc 仅废弃+告警 |
 | 黑名单之首 | DisableExplicitGC 断堆外兜底；用 ExplicitGCInvokesConcurrent 替代 |
 | G1 禁忌 | 别配 Xmn/NewRatio；别把 PauseMillis 压到 <50ms |
 | MetaspaceSize 语义 | 回收触发水位线，不是初始容量 |

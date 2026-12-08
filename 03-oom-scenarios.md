@@ -1,11 +1,11 @@
 
 [⬅️ 上一章](02-memory-regions.md) · [📖 返回目录](README.md) · [➡️ 下一章](04-memory-leak.md)
-# 03 · OOM 场景全景：8 种溢出的定位与解决
+# 03 · OOM 场景全景：7 种溢出的定位与解决
 
 > **📌 30 秒速览**
-> 1. OOM 不是一种病，是八种病共用一个名字——`OutOfMemoryError:` 后面的短语才是病灶：heap space / Metaspace / native thread / Direct buffer / GC overhead / Compressed class space / requested array size / Reason: signal。
+> 1. OOM 不是一种病，是七种病共用一个名字——`OutOfMemoryError:` 后面的短语才是病灶：heap space / Metaspace / native thread / Direct buffer / GC overhead / Compressed class space / requested array size；signal 类进程崩溃不是 OOM（HotSpot 的 OOM reason 没有 signal 后缀），走 §3.9 的 hs_err 分析。
 > 2. 第一动作永远是**拿到报错全文和 dump**：启动参数兜底 `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=... -XX:+ExitOnOutOfMemoryError`（容器环境建议加 Exit 让 K8s 重建）。
-> 3. 八种里只有 heap space 和 GC overhead 是「堆」的问题；Metaspace/Compressed class 是类元数据；native thread/Direct buffer/signal 是堆外资源——用 jstat/NMT 先分流再深挖。
+> 3. 七种里只有 heap space 和 GC overhead 是「堆」的问题；Metaspace/Compressed class 是类元数据；native thread/Direct buffer 是堆外资源——用 jstat/NMT 先分流再深挖。
 > 4. 止血通用三板斧：重启恢复 → 调大对应上限（仅当确认是容量型而非泄漏）→ 根因修复后才能撤掉临时参数。
 
 ---
@@ -22,7 +22,7 @@ flowchart TD
     R -->|"unable to create new native thread"| H5["§3.5 线程耗尽"]
     R -->|"Direct buffer memory"| H6["§3.6 直接内存"]
     R -->|"Requested array size"| H7["§3.8 超限请求"]
-    R -->|"signal handler 或 OS 相关"| H8["§3.9 native层"]
+    R -->|"mmap failed / native 申请失败"| H8["§3.9 native层"]
     H1 --> DUMP["分析dump(MAT)→04章方法"]
     H2 --> DUMP
     H3 --> CLS["GC.class_stats+MAT重复类→09章"]
@@ -35,8 +35,8 @@ flowchart TD
 ```bash
 -XX:+HeapDumpOnOutOfMemoryError        # OOM 时自动 dump
 -XX:HeapDumpPath=/data/logs/oom/       # dump 落盘目录(确保磁盘够)
--XX:+ExitOnOutOfMemoryError            # 容器内自杀交给编排系统重建
--XX:+CrashOnOutOfMemoryError           # 更激进:留 core + hs_err 再退出(二选一)
+-XX:+ExitOnOutOfMemoryError            # OOM 即 _exit(3):退出码 3、无 core/hs_err,交编排系统重建
+-XX:+CrashOnOutOfMemoryError           # 更激进:留 core + hs_err 再退出(与 Exit 二选一)
 ```
 
 ---
@@ -112,7 +112,7 @@ MAT 验证：打开 dump → Histogram → 按 ClassLoader 分组 → 发现成�
 |------|------|
 | Groovy 脚本引擎 | 复用同一个 CompilerConfiguration/ClassLoader；脚本缓存化（同源只编译一次）；定期 `GroovySystem.getRuntimeVariables()` 清理或显式关闭旧 loader |
 | CGLIB 动态代理 | 确认代理类有缓存（Spring AOP 默认有）；避免运行期对同一接口反复 `Enhancer.create()` |
-| 反射膨胀 | JDK 18 后 inflation 机制变化不大仍存在；高频反射改 MethodHandle/LambdaMetafactory |
+| 反射膨胀 | JDK18 起 core reflection 由 MethodHandle 重写（JEP 416），旧式 inflation/动态字节码 stub 机制被替换（仅启动早期与 `-Djdk.reflect.useDirectMethodHandle=false` 回退保留）；高频反射改 MethodHandle/LambdaMetafactory 或缓存 Method/Field 静态常量 |
 | 上限太小 | 观察稳定水位后上调 MaxMetaspaceSize（默认无上限，显式设过就要复核） |
 | 真 ClassLoader 泄漏 | 按 09 章 §9.3 引用链分析法修 ThreadLocal/静态持有 |
 
@@ -199,7 +199,7 @@ flowchart TD
 **处置**：
 - 分析方向与 §3.2 完全一致（dump + MAT 找谁占着不放）；
 - 不建议用 `-XX:-UseGCOverheadLimit` 关掉这个保护——那只会让服务在 FGC 风暴中僵持更久才死；
-- 该检查在 Parallel GC 生效；G1/ZGC 下少见此报错，但同样语义的问题（回收收益趋零）会表现为 FGC 频繁 + 停顿暴涨，按 06 章路径走。
+- 该检查由 Parallel GC 实现；传统 G1/ZGC **不会抛**这个 OOM（G1 直到 JDK-8212084 才补上，21.0.12/25.0.3 等回溯版本才有），别在 G1 上干等这个报错——同等语义的问题（回收收益趋零）表现为 FGC 频繁 + 停顿暴涨，按 06 章路径走。
 
 ---
 
@@ -215,8 +215,7 @@ flowchart TD
 
 | 报错形态 | 含义与处理 |
 |---------|-----------|
-| `OutOfMemoryError: signal handler` / `Reason: ... signal` | native 层信号处理异常，常伴随 hs_err_pid.log 生成；按 crash 日志 #C 区帧分析 |
-| 进程消失 + hs_err_pid*.log | JVM crash（段错误/SIGSEGV）：看文件头 `Problematic frame`——指向 libjvm.so 多为 JVM bug 或参数问题；指向第三方 .so（如 netty-native、压缩库、JNI）则查对应库版本兼容性 |
+| 进程消失 + hs_err_pid*.log | JVM crash（hs_err 头部见 SIGSEGV/SIGBUS 与 `Problematic frame`）：指向 libjvm.so 多为 JVM bug 或参数问题；指向第三方 .so（如 netty-native、压缩库、JNI）则查对应库版本兼容性。HotSpot 的 OOM reason 文案没有 `signal handler` 这类后缀，signal 信息属于 crash 而非 OOM，合并按本行处理 |
 | `mmap failed ... Cannot allocate memory` | 地址空间/物理内存耗尽，32 位 JVM 大堆高发（迁移 64 位根治）|
 | 容器内 exit 137 无任何 Java 报错 | 不是 JVM 抛的，是 Linux OOM Killer 干的——见 10 章 §10.3 |
 
@@ -233,19 +232,19 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 | 关闭 GCOverheadLimit 保护 | 保护在救你；关掉只是延后死亡且死得更难看 |
 | Direct buffer 由 GC 完全管理 | 只在堆壳被 GC 时才释放 native；高频分配会先于 GC 超限 |
 | OOM 了 dump 一定有 | 没配 HeapDumpOnOutOfMemoryError 就没有；OOM 时现场抓 dump 也常失败 |
-| ExitOnOutOfMemoryError 很危险 | 容器编排时代恰恰相反：快速失败+重建优于僵尸进程硬撑 |
+| ExitOnOutOfMemoryError 很危险 | 容器编排时代恰恰相反：快速失败+重建优于僵尸进程硬撑；它是退出码 3 且不产 core/hs_err，可与 HeapDumpOnOOM 组合 |
 
 ---
 
 ## 面试题精选（含追问）
 
-**Q1：八种 OOM 分别是什么？哪些调堆有用哪些没用？**
+**Q1：七种 OOM 分别是什么？哪些调堆有用哪些没用？**
 
-答：heap space（堆满）、GC overhead limit（堆空转前兆）——调堆可能缓解容量型，泄漏型无效；Metaspace 与 Compressed class space（类元数据）——调各自上限或修动态类生成，调堆无用；unable to create new native thread——查线程数与 ulimit/cgroup，与堆无关；Direct buffer memory——调 MaxDirectMemorySize 或修 ByteBuf 释放；Requested array size exceeds VM limit——纯代码 bug，任何参数都救不了；native/signal 类——查 crash 日志定位 so 库。口诀：先读后缀再定器官，堆外三类（thread/direct/native）调堆全是徒劳。
+答：heap space（堆满）、GC overhead limit（堆空转前兆）——调堆可能缓解容量型，泄漏型无效；Metaspace 与 Compressed class space（类元数据）——调各自上限或修动态类生成，调堆无用；unable to create new native thread——查线程数与 ulimit/cgroup，与堆无关；Direct buffer memory——调 MaxDirectMemorySize 或修 ByteBuf 释放；Requested array size exceeds VM limit——纯代码 bug，任何参数都救不了。以上七种之外，mmap failed 属 native 申请失败、signal 类属 JVM crash（按 §3.9 的 hs_err + Problematic frame 处理），都不是 OOM 后缀。口诀：先读后缀再定器官，堆外类（thread/direct/native）调堆全是徒劳。
 
 **Q2：HeapDumpOnOutOfMemoryError 的 dump 为什么有时拿不到？（追问：ExitOnOutOfMemoryError 和 CrashOnOutOfMemoryError 选哪个？）**
 
-答：三种情况拿不到：①OOM 发生在 native 申请路径（thread/direct 类），JVM 直接失败没走到 dump 逻辑；②磁盘不够或 HeapDumpPath 不可写；③多个线程连环 OOM 时 dump 竞争或被运维脚本抢先 kill -9。追问：容器环境选 Exit——干净退出码 1，K8s 按策略重建，配合 HeapDumpOnOutOfMemoryError 先落盘再退；Crash 会额外生成 core dump（可能数十 GB）与 hs_err，适合需要 native 层证据的疑难杂症，平时开着容易撑爆节点磁盘。
+答：三种情况拿不到：①OOM 发生在 native 申请路径（thread/direct 类），JVM 直接失败没走到 dump 逻辑；②磁盘不够或 HeapDumpPath 不可写；③多个线程连环 OOM 时 dump 竞争或被运维脚本抢先 kill -9。追问：容器环境选 Exit——它以退出码 3 干净退出（os::_exit(3)，不产 core/hs_err），K8s 按策略重建，可与 HeapDumpOnOutOfMemoryError 组合先落盘再退；Crash 则是 core dump（可能数十 GB）+ hs_err，适合需要 native 层证据的疑难杂症，平时开着容易撑爆节点磁盘。
 
 **Q3：线上 Groovy 脚本功能上线一周后 Metaspace 报警，怎么定位和根治？（追问：为什么每个脚本都会生成新类？）**
 
@@ -269,7 +268,7 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 
 | 考点 | 一句话要点 |
 |------|-----------|
-| 读报错后缀 | OOM 八种病一个名字，后缀决定器官：堆/元/线程/直接内存/代码bug |
+| 读报错后缀 | OOM 七种病一个名字，后缀决定器官：堆/元/线程/直接内存/代码bug |
 | 生产兜底四件套 | HeapDumpOnOOM + Path + ExitOnOOM + 监控告警，缺一不可 |
 | heap space 三根因 | 泄漏(FGC不落)/容量不足(回落又满)/瞬时大对象(单笔巨大) |
 | Metaspace 主因 | 动态类生成失控+ClassLoader 泄漏，类数量持续增长是铁证 |

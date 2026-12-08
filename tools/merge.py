@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""重新生成「Java生产问题排查手册-完整版.md」。
+
+用法：在任意位置运行 python3 tools/merge.py（ROOT 相对脚本自身定位）
+- 头部 = README.md（去掉徽章行与「贡献指南/许可证」两节，保留维护约定）；
+- 正文 = 00~13 章按编号顺序拼接，去掉章首/章尾导航行，章间插入分隔线；
+- 幂等：重复运行输出一致。
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "Java生产问题排查手册-完整版.md")
+NAV = re.compile(r"^\[.*?\]\([^)]*\.md\)(\s*·\s*\[.*?\]\([^)]*\.md\))+\s*$")
+
+
+def chapter_files():
+    files = [n for n in os.listdir(ROOT) if re.match(r"^\d{2}-.+\.md$", n)]
+    return sorted(files)
+
+
+def readme_head():
+    lines = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read().splitlines()
+    out = []
+    for line in lines:
+        if line.startswith(("[![License", "[![JDK", "[![Platform")):
+            continue
+        out.append(line)
+    # 贡献指南/许可证两节不并入合并版（合并版面向连续阅读，维护约定保留）
+    text = "\n".join(out)
+    m = re.search(r"^## 贡献指南\s*$.*?(?=^## 维护约定\s*$)", text, re.M | re.S)
+    if m:
+        text = text[: m.start()] + text[m.end():]
+    return text.strip() + "\n"
+
+
+def chapter_body(name):
+    lines = open(os.path.join(ROOT, name), encoding="utf-8").read().splitlines()
+    lines = [l for l in lines if not NAV.match(l.strip())]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parts = [readme_head()]
+    for name in chapter_files():
+        parts.append(f"\n---\n\n{chapter_body(name)}")
+    with open(OUT, "w", encoding="utf-8") as f:
+        f.write("".join(parts).rstrip() + "\n")
+    total = sum(1 for _ in open(OUT, encoding="utf-8"))
+    print(f"OK {os.path.basename(OUT)}: {len(chapter_files())} 章, {total} 行")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

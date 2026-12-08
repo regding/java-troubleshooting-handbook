@@ -160,7 +160,7 @@ jstack $PID | grep '^"' | sed 's/^"\(.*\)".*/\1/' \
 
 **`unable to create new native thread` 的三道闸**（报错时逐道检查）：
 
-1. **JVM 层**：`-XX:MaxJavaStackTraceDepth`/栈内存——每个线程默认 1MB 栈（`-Xss`），1000 线程 ≈ 1GB 非堆内存。降 `-Xss256k~512k` 是治标扩容手段；
+1. **JVM 层**：`-Xss` 线程栈预留——每个线程默认 1MB 栈，1000 线程 ≈ 1GB 非堆内存（总预留还要看「线程数×单栈」与元空间等叠加）。降 `-Xss256k~512k` 是治标扩容手段；
 2. **OS 层**：`ulimit -u`（max user processes）、`/etc/security/limits.conf`；容器里还要看 pids cgroup 上限（`cat /sys/fs/cgroup/pids/pids.max`）；
 3. **物理层**：`vm.max_map_count`（每线程约占 2 个 memory map）与真实内存余量。
 
@@ -250,7 +250,7 @@ flowchart TD
 
 **Q2：ThreadPoolExecutor 的执行顺序是什么？为什么阿里规范禁止使用 Executors 创建线程池？（追问：corePoolSize=0 时任务一定进队列吗？）**
 
-答：core → 队列 → max → 拒绝策略四步：来任务先起 core 线程；core 满了排队；队列满才扩到 max；max 满执行拒绝策略。禁令原因：newFixedThreadPool/newSingleThreadExecutor 用无界 LinkedBlockingQueue，堆积可致 OOM 且 max/拒绝策略形同虚设；newCachedThreadPool 最大 Integer.MAX_VALUE 可能创建海量线程。所以手动 new 并显式给出有界队列+命名 ThreadFactory+合适拒绝策略。追问：不一定——提交任务时若工作线程数为 0，会先创建一个线程直接执行（prestartAllCoreThreads 或首个任务路径），只有 core 都忙才入队；另外队列 offer 成功与否取决于队列类型，SynchronousQueue 零容量会让流程直达 max。
+答：core → 队列 → max → 拒绝策略四步：来任务先起 core 线程；core 满了排队；队列满才扩到 max；max 满执行拒绝策略。禁令原因：newFixedThreadPool/newSingleThreadExecutor 用无界 LinkedBlockingQueue，堆积可致 OOM 且 max/拒绝策略形同虚设；newCachedThreadPool 最大 Integer.MAX_VALUE 可能创建海量线程。所以手动 new 并显式给出有界队列+命名 ThreadFactory+合适拒绝策略。追问：不一定——`execute()` 只在 `workerCount < corePoolSize` 时才新建核心线程。core=0 时该条件不成立，任务先 `offer` 入队：**core=0 + 无界队列 ⇒ 任务入队但没有任何 worker 消费，永远不会执行**；**core=0 + SynchronousQueue（offer 必失败）⇒ 入队失败才扩容到 max 创建非核心线程**；core=0 + 有界未满队列同样只入队不执行。`prestartAllCoreThreads()` 在 core=0 时启动的是 0 个线程，「提交时会先创建一个线程直接执行」的说法是错的。
 
 **Q3：synchronized 和 ReentrantLock 怎么选？说下锁升级过程。（追问：偏向锁为什么被废弃？）**
 

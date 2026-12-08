@@ -50,7 +50,7 @@ flowchart LR
 | `jcmd` | JDK 自带 | 统一诊断入口（dump/flags/classhisto/NMT/JFR） | 低 | 否 |
 | `jstat` | JDK 自带 | GC 统计连续采样 | 极低 | 否 |
 | `jstack` / `jcmd Thread.print` | JDK 自带 | 线程现场快照 | 低 | 否 |
-| `jmap -histo` | JDK 不带，独立工具 | 对象直方图快速看谁占内存 | 中（live 会 FGC） | 否 |
+| `jmap -histo` | JDK 自带 | 对象直方图快速看谁占内存（attach 不稳时改用 jcmd GC.class_histogram） | 中（live 会 FGC） | 否 |
 | JFR + JMC | JDK 自带(8u262+免费) | 持续低开销全维度记录 | ~1% | 否 |
 | **Arthas** | Java Agent | 在线诊断：watch/trace/tt/热更新 | 中（watch 大流量方法慎用） | 需 attach，无需重启 |
 | **MAT** | 离线分析 | 堆 dump 支配树/泄漏报告 | 离线 | 本机分析，不碰生产机 |
@@ -69,8 +69,8 @@ flowchart LR
 # —— 进程与 JVM 基本信息 ——
 jcmd $PID VM.uptime                  # 运行时长
 jcmd $PID VM.flags                   # 生效的 JVM 参数（排查"参数没生效"必看）
-jcmd $PID VM.command_line_flags      # 启动命令行里的参数
-jcmd $PID PrintFlagsFinal -version   # 全量最终参数值
+jcmd $PID VM.flags -all              # 全量最终参数值(含默认值,等价 java -XX:+PrintFlagsFinal -version)
+jcmd $PID VM.command_line             # 启动命令行与 JVM 参数来源(jcmd 无 VM.command_line_flags 子命令)
 
 # —— 内存 ——
 jcmd $PID GC.heap_info               # 各代容量/占用（比 jstat 更准的瞬时值）
@@ -84,7 +84,7 @@ jcmd $PID Thread.print -l            # 带 Locks 信息（java.util.concurrent �
 
 # —— 类与编译 ——
 jcmd $PID GC.class_stats             # 类元数据统计（需 -XX:+UnlockDiagnosticVMOptions）
-jcmd $PID Compiler.statistics        # JIT 编译统计（code cache 问题排查）
+jcmd $PID Compiler.CodeHeap_Analytics  # JIT code heap 分析(JDK11+;编译次数统计用 jstat -compiler)
 jcmd $PID Compiler.codecache         # code cache 使用情况
 
 # —— 性能采集 ——
@@ -96,8 +96,9 @@ jcmd $PID PerfCounter.print          # 原始性能计数器
 
 **易错点**：
 - 容器内没有这些工具？宿主机 jdk 工具连容器进程会报 `attach` 失败——进容器执行，或用 kubectl debug（ephemeral container 共享进程命名空间）。
+- jmap/jstack/jcmd 都是 JDK `bin/` 自带（非第三方独立工具），但须与目标进程**同一大版本**匹配：跨大版本 attach 会失败或输出异常，容器/旧版本机器上优先用其自带的同版本工具。
 - `GC.class_histogram` 默认就是 live 模式（触发 Full GC）；只想看不触发，用 `jmap -histo <pid>`（不带 :live，但统计不准含垃圾）。
-- `Thread.print` 与 jstack 输出一致，但 jstack 有 `-F` 强制模式（进程 hang 死时 jcmd 可能也挂，此时用 `jstack -F` 或 kill -3）。
+- `Thread.print` 与 jstack 输出一致；进程 hang 死、jcmd 也挂时：JDK8 用 `jstack -F`，JDK9 起 `-F` 已移除——JDK9+ 改用 `jhsdb jstack --pid $PID`（core 用 `jhsdb jstack --exe <java> --core <core>`）或 `kill -3` 触发 Thread.print。
 
 ---
 
@@ -125,9 +126,11 @@ jstat -gccapacity $PID         # 各代容量演进
 JFR 从 JDK 11 起随 OpenJDK 完整开源（8u262 backport 到 8），开销 ~1%，可以**常驻开启**，是「出事后才发现没数据」的最佳保险。
 
 ```bash
-# 启动参数常驻（推荐生产基线）
+# 启动参数常驻（推荐生产基线：default 档开销最低）
 -XX:StartFlightRecording=disk=true,maxage=12h,maxsize=2g,\
-name=prod-rec,dumponexit=true,settings=profile,path-to-gc-roots=true
+name=prod-rec,dumponexit=true,settings=default
+# 按需叠加：仅在怀疑泄漏排查时加 path-to-gc-roots=true（官方默认关闭，收集耗时大）
+# 需要更高采样频率与更多事件时用 settings=profile（开销约 1%），可运行中动态叠加
 
 # 或运行中动态开始
 jcmd $PID JFR.start duration=10m filename=/tmp/hot.jfr settings=profile
@@ -153,7 +156,7 @@ jcmd $PID JFR.start duration=10m filename=/tmp/hot.jfr settings=profile
 Arthas 是阿里开源的 Java 诊断工具，最大价值是**不重启、不改码**拿到「某次调用的入参出参」「方法内部耗时分布」「反编译确认线上到底跑的哪个版本」。
 
 ```bash
-curl -O https://arthaas.../arthas-boot.jar   # 官方 release 地址见附录
+curl -O https://arthas.aliyun.com/arthas-boot.jar   # 官方直链:https://arthas.aliyun.com/
 java -jar arthas-boot.jar                    # 选择目标 java 进程 attach
 ```
 
@@ -268,11 +271,11 @@ asprof stop -f /tmp/out.html $PID
 
 **Q3：为什么说 jcmd 可以替代 jmap/jstack/jinfo？（追问：有什么是 jmap 能做而 jcmd 不能的？）**
 
-答：jcmd 把诊断子命令统一到一个入口：Thread.print≈jstack、GC.heap_dump≈jmap -dump、VM.flags≈jinfo -flags、GC.class_histogram≈jmap -histo，而且基于 attach 机制实现更稳，还额外提供 NMT/JFR/Compiler 等新能力，官方文档也以 jcmd 为推荐入口。追问：`jmap -histo`（不带 :live）可以不触发 Full GC 地查看包含垃圾对象的直方图，jcmd 的 class_histogram 只有 live 语义；另外 jmap -finalizerinfo 查看 F-Queue 也是 jcmd 没有的。
+答：jcmd 把诊断子命令统一到一个入口：Thread.print≈jstack、GC.heap_dump≈jmap -dump、VM.flags≈jinfo -flags、GC.class_histogram≈jmap -histo，而且基于 attach 机制实现更稳，还额外提供 NMT/JFR/Compiler 等新能力，官方文档也以 jcmd 为推荐入口。追问：`jmap -histo`（不带 :live）可以不触发 Full GC 地查看包含垃圾对象的直方图，jcmd 的 class_histogram 只有 live 语义；查 F-Queue 两者都有——`jmap -finalizerinfo` 与 `jcmd $PID GC.finalizer_info`（官方清单明确列出），但 finalize 机制已随 JDK18（JEP 421）废弃，新代码不应依赖。
 
 **Q4：生产环境能不能开 JFR？开销多大？（追问：settings=profile 和 default 有什么区别？）**
 
-答：可以。JFR 设计目标就是常态开启，profile 档位实测开销约 1%（default 档更低但事件少），相比出事时「无数据可查」的损失完全值得，建议作为生产基线常驻 + dumponexit。追问：profile 档提高采样频率（方法采样 10ms→1ms 间隔等）并开启更多事件（分配采样、锁事件），default 档只记录基础事件适合永久常驻；折中方案是 default 常驻 + 出问题时动态 `JFR.start settings=profile` 叠加一段深度记录。
+答：可以。JFR 设计目标就是常态开启，profile 档位实测开销约 1%（default 档更低但事件少），相比出事时「无数据可查」的损失完全值得——生产基线建议 default 档常驻 + dumponexit，怀疑泄漏时按需叠加 path-to-gc-roots=true，需要更深事件再动态叠 profile。追问：profile 档提高采样频率（方法采样 10ms→1ms 间隔等）并开启更多事件（分配采样、锁事件），default 档只记录基础事件适合永久常驻；折中方案是 default 常驻 + 出问题时动态 `JFR.start settings=profile` 叠加一段深度记录。
 
 **Q5：Arthas 的 watch 和 trace 有什么区别？各适合什么场景？（追问：为什么 watch 大流量接口危险？）**
 
