@@ -39,7 +39,7 @@ flowchart TD
 -XX:+UseGCLogFileRotation -XX:NumberOfGCLogFiles=5 -XX:GCLogFileSize=50M
 ```
 
-一条 YGC 日志的读法：`[Pause Young (Normal) (G1 Evacuation Pause)] 2048M->256M(8192M) 45ms`——回收前后存活对比、总堆、停顿。重点看**回收后的存活量**（256M 是真实工作集）与**停顿分布**而非单次值。
+一条 YGC 日志的读法（示意格式，真实统一日志还带时间/GC(id) 等装饰器）：`Pause Young (Normal) (G1 Evacuation Pause) 2048M->256M(8192M) 45ms`——回收前占用→回收后占用（总堆）与停顿。注意 256M 是**回收后全堆占用（含老年代存活）**，既不是「真实工作集」也不是晋升量；晋升量看 `-Xlog:gc+heap` 的 Region 变化或年龄分布（`-Xlog:gc+age=trace`）。重点看停顿分布而非单次值。
 
 ---
 
@@ -71,7 +71,7 @@ flowchart TD
 
 **方案**：
 1. 治理热点（根治，优先）；
-2. 加大新生代：`-Xmn` 或 G1 下放宽 pause 目标让 G1 自动扩 young——注意新生代过大拉长单次 YGC 复制时间，需看单次停顿是否可接受；
+2. 加大新生代：Parallel 等静态分代用 `-Xmn`；**G1 不要用 `-Xmn`**（固定 young 区、基本禁用停顿目标控制，Oracle G1 指南明确劝阻），应划 `G1NewSizePercent`/`G1MaxNewSizePercent`（默认 5/60）或放宽 pause 目标让 G1 自动扩 young——注意新生代过大拉长单次 YGC 复制时间，需看单次停顿是否可接受；
 3. Survivor 不足导致「复制多次才死」的对象过早晋升 → 见 §6.3。
 
 ---
@@ -79,6 +79,8 @@ flowchart TD
 ### 6.3 FGC 频繁：老年代与元空间问题
 
 **判定**：jstat O 列高位、FGC 计数持续增长；每次 FGC 后 O 回落程度决定方向。
+
+> ⚠️ 本节走到取 dump 时：`GC.heap_dump` 默认先 Full GC（大堆慎用）、先确认磁盘/持久卷、dump 含敏感数据走合规通道，详见 04 章 §4.2 警告。
 
 ```mermaid
 flowchart TD
@@ -94,9 +96,9 @@ flowchart TD
     Q4 -->|"正常但堆小"| A6["扩堆/扩实例(容量型)"]
 ```
 
-**提前晋升（premature promotion）识别**：每次 YGC 日志里 `-> XXXM` 后半段（晋升量）长期偏高，且 YGC 间隔规律性变短——Survivor 太小装不下存活对象，被迫挤进老年代。验证：JDK8 用 `-XX:+PrintTenuringDistribution` 看各年龄对象体积分布。
+**提前晋升（premature promotion）识别**：YGC 后老年代增量长期偏高（看 `-Xlog:gc+heap` 的 Region 变化，不要把日志 `->XXXM` 的回收后全堆占用当晋升量），且 YGC 间隔规律性变短——Survivor 太小装不下存活对象，被迫挤进老年代。验证年龄分布：JDK8 用 `-XX:+PrintTenuringDistribution`，JDK9+ 等价物 `-Xlog:gc+age=trace`（旧参数带进新 JDK 启动会失败）。
 
-**System.gc() 排查**：JDK9+ 加 `-Xlog:gc+cause=debug`，日志会记录每次 GC 的触发原因（cause 字符串，如 `System.gc()`、`GCLocker Initiated GC`），但**不含调用栈/调用来源**——要定位调用方需 JFR（`jdk.GCPhasePause`/`jdk.ExecutionSample`）或 Arthas watch 抓栈；RMI 定时触发、JNI 库、业务显式调用是三大常见源。注意：NIO 的 Bits.reserveMemory 在直接内存超限时也会主动 System.gc()（见 03 章 Direct buffer），此时 DisableExplicitGC 反而有害——需要配合 MaxDirectMemorySize 充足。
+**System.gc() 排查**：GC cause 本就在 `-Xlog:gc` 的 info 行括号里（如 `Pause Full (System.gc())`），不需要额外开关；但日志**不含调用栈/调用来源**——定位调用方用 JFR 的 `jdk.SystemGC` 事件（带 stackTrace），或 Arthas watch 抓栈；RMI 定时触发、JNI 库、业务显式调用是三大常见源。注意：NIO 的 Bits.reserveMemory 在直接内存超限时也会主动 System.gc()（见 03 章 Direct buffer），此时 DisableExplicitGC 反而有害——需要配合 MaxDirectMemorySize 充足。
 
 ---
 
@@ -114,7 +116,8 @@ flowchart TD
 分析工具链：
 
 ```bash
-# 离线分析(推荐):上传到 gceasy.io 或本地 gcviewer
+# 离线分析(推荐):本地 gcviewer 等工具;⚠️ 上传第三方站点(如 gceasy.io)前评估合规——
+# GC 日志含路径/类名/堆信息,生产日志默认不要外传
 # 关注:停顿分布(P99/P999) 而非平均值;Promotion 速率;FGC 原因分布
 # JFR 补充:看每阶段耗时构成
 jfr print --events jdk.GarbageCollection rec.jfr | head -50
@@ -131,7 +134,7 @@ jfr print --events jdk.GarbageCollection rec.jfr | head -50
 G1 调优先回答三个问题。
 
 **① 停顿目标合理吗？**
-MaxGCPauseMillis 是硬约束的「愿望」：设太小 → young 区被压小 → YGC 频率暴涨 → 吞吐崩塌。校准方法：从默认 200ms 出发，观察真实停顿分布，逐步收紧到「90% 达标」的水平，不追求 100%。
+MaxGCPauseMillis 是**软目标**（G1 尽量凑、凑不到就超，不是硬约束）：设太小 → young 区被压小 → YGC 频率暴涨 → 吞吐崩塌。校准方法：从默认 200ms 出发，观察真实停顿分布，逐步收紧到「90% 达标」的水平，不追求 100%。
 
 **② Humongous 泛滥吗？**
 
@@ -146,7 +149,7 @@ flowchart LR
 日志证据：`Pre Evacuate Collection Set` 阶段耗时高（G1 统一日志原文是 Evacuate，按 Evacuation 去 grep 会搜空）、`Humongous regions: X->Y` 数量大、to-space exhausted 出现即告警级事件。
 
 **③ 并发周期跟得上吗？**
-IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手动设；若并发标记期间老年代增速超过标记速度，会 to-space exhausted → Full GC。手段：降低分配/晋升速率（治本）、预留更多堆余量、极端时手动下调 InitiatingHeapOccupancyPercent 提前启动并发周期。
+IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手动设；若并发标记期间老年代增速超过标记速度，会 to-space exhausted → Full GC。手段：降低分配/晋升速率（治本）、预留更多堆余量、极端时手动下调 InitiatingHeapOccupancyPercent 提前启动并发周期——注意自适应开启时手动值只作初始值，要固定须加 `-XX:-G1UseAdaptiveIHOP`，否则照做无效。以上参数均需重启生效（非运行时可调）。
 
 **G1 参数速查表**：
 
@@ -154,7 +157,8 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 |------|------|------|
 | MaxGCPauseMillis | 200ms | 停顿目标，过小适得其反 |
 | G1HeapRegionSize | 自动(~2048份取2^n) | 手动设需评估最大对象 |
-| InitiatingHeapOccupancyPercent | 45(自适应) | 并发周期启动阈值 |
+| InitiatingHeapOccupancyPercent | 45(初始值,JDK9+自适应) | 整堆占用阈值;固定须 -XX:-G1UseAdaptiveIHOP |
+| G1NewSizePercent / G1MaxNewSizePercent | 5 / 60 | G1 新生代占比下限/上限(G1 不用 -Xmn) |
 | G1ReservePercent | 10 | 预留防 to-space exhausted |
 | ConcGCThreads | 自动 | 并发标记线程数 |
 | G1MixedGCCountTarget | 8 | 一轮混收拆几次 |
@@ -175,7 +179,7 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 
 > **背景**：网关服务 8C16G，JDK17 G1，Xmx8g。高峰期 P999 从 80ms 劣化到 800ms。
 > **定位**：GC 日志显示 Pause Young (Mixed) 单次 300ms+；Humongous regions 高峰 400+；业务侧有大报文 JSON 解析。
-> **动作**：①大报文改流式解析（根治分配源头）；②RegionSize 保持自动，观察 humongous 降到 <50；③pause 目标从 200 收紧到 100，让 young 更积极回收短命对象。
+> **动作**：①大报文改流式解析（根治分配源头）；②RegionSize 保持自动，观察 humongous 降到 <50。（注：把 pause 目标从 200 收紧到 100 会让 G1 缩小 young 区、YGC 更频繁，通常不是 Mixed 停顿的解法，不要把改善归因于它。）
 > **结果**：P999 回落到 120ms；Mixed GC 停顿 P99 45ms。
 > **教训**：先治分配再调参数；每次只改一个变量并观察一个完整高峰周期。
 
@@ -211,7 +215,7 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 
 **Q4：怎么从日志判断「停顿是 GC 引起的」还是「别的原因卡顿」？（追问：安全点日志怎么看？）**
 
-答：对齐三个时间轴：应用慢请求时间戳、GC 停顿区间、STW 总时长（含非 GC STW）。GC 停顿解释不了的长尾就是别的 STW：安全点等待、偏向锁批量撤销、类加载/反优化。追问：JDK9+ 用 `-Xlog:safepoint` 输出每次进入安全点的 spin+block+walk 时长分解；walk 大=有线程晚到安全点；结合 `-Xlog:gc+cause=debug` 区分停顿 cause；JFR 的 Safepoint Begin/Wait 事件可视化更直观，对长 walk 时段的线程栈快照一抓一个准。
+答：对齐三个时间轴：应用慢请求时间戳、GC 停顿区间、STW 总时长（含非 GC STW）。GC 停顿解释不了的长尾就是别的 STW：安全点等待、偏向锁批量撤销、类加载/反优化。追问：JDK9+ 用 `-Xlog:safepoint` 看安全点停顿分解；GC cause 在 `-Xlog:gc` 行括号里直接可见；JFR 的 `jdk.SafepointBegin`/`jdk.SafepointWait` 事件可视化更直观，对长等待时段的线程栈快照一抓一个准。
 
 **Q5：给出你接手一个新服务的 GC 配置基线与观察指标。（追问：什么时候考虑升级 JDK 版本而不是继续调参？）**
 

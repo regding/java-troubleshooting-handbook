@@ -79,11 +79,11 @@ jcmd $PID GC.heap_dump /path/a.hprof # 堆 dump（同上，触发 FGC）
 jcmd $PID VM.native_memory summary   # NMT 内存分类（需启动加 -XX:NativeMemoryTracking=summary）
 
 # —— 线程 ——
-jcmd $PID Thread.print               # 线程 dump（同 jstack）
+jcmd $PID Thread.print -l            # 线程 dump（同 jstack -l,含 ownable synchronizers）
 jcmd $PID Thread.print -l            # 带 Locks 信息（java.util.concurrent 锁属主）
 
 # —— 类与编译 ——
-jcmd $PID GC.class_stats             # 类元数据统计（需 -XX:+UnlockDiagnosticVMOptions）
+jcmd $PID GC.class_stats             # 类元数据统计（⚠️ 默认请求 Full GC,慎用;JDK8 需启动加 -XX:+UnlockDiagnosticVMOptions,JDK9+ 已移除该限制）
 jcmd $PID Compiler.CodeHeap_Analytics  # JIT code heap 分析(JDK11+;编译次数统计用 jstat -compiler)
 jcmd $PID Compiler.codecache         # code cache 使用情况
 
@@ -97,8 +97,8 @@ jcmd $PID PerfCounter.print          # 原始性能计数器
 **易错点**：
 - 容器内没有这些工具？宿主机 jdk 工具连容器进程会报 `attach` 失败——进容器执行，或用 kubectl debug（ephemeral container 共享进程命名空间）。
 - jmap/jstack/jcmd 都是 JDK `bin/` 自带（非第三方独立工具），但须与目标进程**同一大版本**匹配：跨大版本 attach 会失败或输出异常，容器/旧版本机器上优先用其自带的同版本工具。
-- `GC.class_histogram` 默认就是 live 模式（触发 Full GC）；只想看不触发，用 `jmap -histo <pid>`（不带 :live，但统计不准含垃圾）。
-- `Thread.print` 与 jstack 输出一致；进程 hang 死、jcmd 也挂时：JDK8 用 `jstack -F`，JDK9 起 `-F` 已移除——JDK9+ 改用 `jhsdb jstack --pid $PID`（core 用 `jhsdb jstack --exe <java> --core <core>`）或 `kill -3` 触发 Thread.print。
+- `GC.class_histogram` 默认 live（触发 Full GC）；加 `-all` 可包含不可达对象、不触发 FGC（与 `GC.heap_dump -all` 对应，统计含垃圾）。`jmap -histo <pid>`（不带 :live）同理。
+- `Thread.print -l` 与 `jstack -l` 输出一致（`-l` 才输出 Locked ownable synchronizers，ReentrantLock 持有者才可见）。进程 hang 死、jcmd 也挂时：JDK8 用 `jstack -F`，JDK9 起 `-F` 已移除——JDK9+ 改用 `jhsdb jstack --pid $PID`（core 用 `jhsdb jstack --exe <java> --core <core>`）或 `kill -3`。⚠️ `kill -3`（SIGQUIT）的 dump 输出到进程 stdout，容器里可能进日志系统或丢失，且 jstack 挂死时同样可能无输出；`jhsdb` 靠 ptrace 冻结目标进程，detach 异常可能使目标崩溃，非不得已不用。
 
 ---
 
@@ -156,6 +156,8 @@ jcmd $PID JFR.start duration=10m filename=/tmp/hot.jfr settings=profile
 Arthas 是阿里开源的 Java 诊断工具，最大价值是**不重启、不改码**拿到「某次调用的入参出参」「方法内部耗时分布」「反编译确认线上到底跑的哪个版本」。
 
 ```bash
+# ⚠️ curl 拉 jar 无版本锁定、无校验和有供应链风险:生产应走内部制品库/固定版本并校验 SHA-256;
+#    attach agent 需同用户权限与安全审批,织入类命令(watch/trace)大流量方法慎用
 curl -O https://arthas.aliyun.com/arthas-boot.jar   # 官方直链:https://arthas.aliyun.com/
 java -jar arthas-boot.jar                    # 选择目标 java 进程 attach
 ```
@@ -214,12 +216,13 @@ flowchart TD
 async-profiler 基于 perf_events + AsyncGetCallTrace，开销低（~1-3%），输出火焰图，专治「栈一直在变、jstack 抓不准」的热点。
 
 ```bash
-# 经典用法（新版本 asprof 命令）
-asprof start -f /tmp/cpu.html $PID          # CPU 热点
-asprof start -e alloc -f /tmp/alloc.html $PID   # 分配热点
-asprof start -e lock -f /tmp/lock.html $PID     # 锁竞争
-asprof stop -f /tmp/out.html $PID
-# 旧版语法 ./profiler.sh -d 30 -f /tmp/cpu.html $PID（采样30秒自动停止）
+# 一次性采样(推荐):采 30 秒自动停止并出图
+asprof -d 30 -f /tmp/cpu.html $PID              # CPU 热点
+asprof -d 30 -e alloc -f /tmp/alloc.html $PID   # 分配热点
+asprof -d 30 -e lock -f /tmp/lock.html $PID     # 锁竞争
+# 或 start/stop 两段式:start 不带 -f,stop 时给 -f
+asprof start $PID && sleep 30 && asprof stop -f /tmp/cpu.html $PID
+# 旧版语法 ./profiler.sh -d 30 -f /tmp/cpu.html $PID（已弃用,新版用 asprof）
 ```
 
 火焰图怎么看：
@@ -234,13 +237,13 @@ asprof stop -f /tmp/out.html $PID
 ### 1.9 命令速查卡（打印贴墙版)
 
 ```text
-【一步定位 CPU】top -Hp PID → printf '%x\n' TID → jstack PID | grep -A 30 'nid=0x???' 
+【一步定位 CPU】top -Hp PID → printf '%x\n' TID → jstack -l PID | grep -A 30 'nid=0x???' 
 【GC 压力】jstat -gcutil PID 1000 → 看 O/M/E 列 + FGC 趋势
 【谁占内存】jmap -histo PID | head -25 （不看live避免FGC）
-【现场三件套】jstack PID > t.txt; jcmd PID GC.heap_info; cp gc.log 备份
-【死锁】jstack PID | grep -A 5 'deadlock'
+【现场三件套】jstack -l PID > t.txt; jcmd PID GC.heap_info; cp gc.log 备份
+【死锁】jstack -l PID | grep -A 5 'deadlock'
 【线程数】ls /proc/PID/task | wc -l （含native）; jstack 里 '^"' | wc -l
-【元空间】jstat -gcutil 看 M 列; jcmd GC.class_stats | awk '{print $NF}' | sort | uniq -c | sort -rn | head
+【元空间】jcmd $PID VM.metaspace 看 committed/used 绝对值(jstat M 列是 used/committed,上限无限时长期 90%+ 是常态,不能作逼近溢出判据)
 【容器137】dmesg -T | grep -i 'killed process' ; kubectl describe pod → Last State
 ```
 
@@ -271,7 +274,7 @@ asprof stop -f /tmp/out.html $PID
 
 **Q3：为什么说 jcmd 可以替代 jmap/jstack/jinfo？（追问：有什么是 jmap 能做而 jcmd 不能的？）**
 
-答：jcmd 把诊断子命令统一到一个入口：Thread.print≈jstack、GC.heap_dump≈jmap -dump、VM.flags≈jinfo -flags、GC.class_histogram≈jmap -histo，而且基于 attach 机制实现更稳，还额外提供 NMT/JFR/Compiler 等新能力，官方文档也以 jcmd 为推荐入口。追问：`jmap -histo`（不带 :live）可以不触发 Full GC 地查看包含垃圾对象的直方图，jcmd 的 class_histogram 只有 live 语义；查 F-Queue 两者都有——`jmap -finalizerinfo` 与 `jcmd $PID GC.finalizer_info`（官方清单明确列出），但 finalize 机制已随 JDK18（JEP 421）废弃，新代码不应依赖。
+答：jcmd 把诊断子命令统一到一个入口：Thread.print≈jstack、GC.heap_dump≈jmap -dump、VM.flags≈jinfo -flags、GC.class_histogram≈jmap -histo，而且基于 attach 机制实现更稳，还额外提供 NMT/JFR/Compiler 等新能力，官方文档也以 jcmd 为推荐入口。追问：`jmap -histo`（不带 :live）与 `jcmd $PID GC.class_histogram -all` 都可以不触发 Full GC 地查看包含垃圾对象的直方图（默认 live 才触发）；查 F-Queue 两者都有——`jmap -finalizerinfo` 与 `jcmd $PID GC.finalizer_info`（官方清单明确列出），但 finalize 机制已随 JDK18（JEP 421）废弃，新代码不应依赖。
 
 **Q4：生产环境能不能开 JFR？开销多大？（追问：settings=profile 和 default 有什么区别？）**
 
