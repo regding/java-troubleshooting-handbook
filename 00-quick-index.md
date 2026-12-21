@@ -44,7 +44,7 @@
 | B3 | 单次 GC 停顿几百 ms～秒级 | 大堆 Full GC / G1 Humongous / 跨代引用扫描 | 开 GC 日志看停顿构成（`-Xlog:gc*`） | [06 §6.4](06-gc-tuning.md) |
 | B4 | 服务周期性毛刺（如每 30 分钟一次） | 定时任务大对象 / 缓存批量过期 / swap | GC 日志时间点对齐业务日志 | [06 §6.4](06-gc-tuning.md)、[11 §11.8](11-production-cases.md) |
 | B5 | `Allocation Failure` 占满日志 | Eden 分配过快 | 加大新生代或排查分配热点（JFR Allocation profiling） | [06 §6.2](06-gc-tuning.md) |
-| B6 | G1 出现 `to-space exhausted` / Full GC | 混合回收跟不上 / 大对象泛滥 | 看 humongous 区块占比，调 G1HeapRegionSize | [06 §6.5](06-gc-tuning.md) |
+| B6 | G1 出现 `to-space exhausted` / Full GC | 混合回收跟不上 / 大对象泛滥 | 看 humongous 区块占比；G1HeapRegionSize 须 2 的幂、1–32M 且改后需重启（见 05 章） | [06 §6.5](06-gc-tuning.md) |
 
 ### C. CPU 类
 
@@ -144,8 +144,8 @@ flowchart TD
 ```mermaid
 flowchart TD
     S["容器内Java异常"] --> Q1{"退出码"}
-    Q1 -->|"137/OOMKilled"| H1["10章: RSS>limit<br/>dmesg确认OOM Killer"]
-    Q1 -->|"143/SIGTERM"| H2["K8s主动驱逐<br/>查探针与资源竞争"]
+    Q1 -->|"137/SIGKILL"| H1["10章:先分 OOMKilled/人工kill-9/探针杀<br/>查 kubectl events 与 memory.events"]
+    Q1 -->|"143/SIGTERM"| H2["只说明收到 SIGTERM:滚动发布/驱逐/探针/人工 kill 均可<br/>查 events 与探针区分"]
     Q1 -->|"还在跑但RT差"| Q3{"cpu.stat throttled?"}
     Q3 -->|"throttled高"| H4["10章: CPU限额/分片调整"]
     Q3 -->|"不高"| H5["按普通症状流程<br/>A/B/D分类处理"]
@@ -158,19 +158,23 @@ flowchart TD
 出事后 **5 分钟内**按序执行（假设进程号 `$PID`），全部输出落到独立目录：
 
 ```bash
-mkdir -p /tmp/incident-$(date +%m%d%H%M) && cd /tmp/incident-*
+# ⚠️ 前置:与目标进程同用户(attach 权限);先 df -h 确认落盘空间(堆 dump 可达数十 GB);
+#    容器内 /tmp 可能是小 tmpfs 且重启即失,优先挂持久卷;dump 含敏感数据,传输/留存走合规通道
+INCIDENT_DIR=/tmp/incident-$(date +%m%d%H%M); mkdir -p "$INCIDENT_DIR"; cd "$INCIDENT_DIR" || exit 1
+df -h . 
 # ① 进程基本盘（秒级）
 jcmd $PID VM.uptime; jcmd $PID VM.flags > vmflags.txt
 jcmd $PID GC.heap_info > heapinfo.txt
-# ② GC 现场（秒级）
-jstat -gcutil $PID 1000 30 > gcutil.txt        # 30 秒采样
+# ② 线程现场优先(无损、秒级,连抓 3 次)——先于长采样,避免现场演化丢失
+for i in 1 2 3; do jstack -l $PID > thread-dump-$i.txt; sleep 5; done
+# ③ GC 现场（30 秒采样放后面,不要阻塞线程现场）
+jstat -gcutil $PID 1000 30 > gcutil.txt
 jcmd $PID VM.log list 2>/dev/null || true      # 运行时日志配置(jcmd 没有 GC.log_info 子命令)
-# ③ 线程现场（秒级，连抓 3 次）
-for i in 1 2 3; do jstack $PID > thread-dump-$i.txt; sleep 5; done
-# ④ 内存现场（大堆慎用，会触发 Full GC；优先已有 HeapDumpOnOOM 文件）
-jcmd $PID GC.heap_dump /tmp/incident-*/heap.hprof   # 可选
-# ⑤ 若怀疑 CPU：记录 top -Hp 快照
-top -b -H -n 1 -p $PID > top-hp.txt
+# ④ 若怀疑 CPU：top 首帧是自启动平均值,取第二帧
+top -b -H -d 1 -n 2 -p $PID > top-hp.txt
+# ⑤ 内存现场（⚠️ 默认先 Full GC,大堆停顿可达分钟级;优先已有 HeapDumpOnOOM 文件;
+#    服务还活着且堆大时慎取,或用 -all 不触发 FGC 但含垃圾对象;文件已存在会失败需 -overwrite）
+# jcmd $PID GC.heap_dump "$INCIDENT_DIR/heap.hprof"   # 可选,确认停顿可接受再执行
 ```
 
 > 注意：`jmap -dump:live` 与 `jcmd GC.heap_dump` 都会先触发 Full GC；几十 GB 大堆且服务还活着时，优先依赖 `-XX:+HeapDumpOnOutOfMemoryError` 已生成的 dump，或改用 JFR 低开销采集。
@@ -188,8 +192,8 @@ top -b -H -n 1 -p $PID > top-hp.txt
 | 四条起步命令 | `jcmd VM.uptime`、`top -Hp`、`jstat -gcutil`、`jstack` |
 | dump 触发 FGC | live dump 会 Full GC，大堆在线慎取，靠 OOM 自动 dump 兜底 |
 | OOM 报错即路由 | heap→03/metaspace→03+09/thread→03+08/direct→03+10 |
-| 退出码 137 | Linux/K8s OOM Killer，查 dmesg 与容器 limit，不是 JVM 自己退 |
-| us vs sy | us 高查应用（含 GC），sy 高查系统调用与锁自旋 |
+| 退出码 137/143 | 137=SIGKILL（OOMKilled/人工 kill -9/探针杀均可）、143=SIGTERM（滚动发布/驱逐/探针/人工均可），靠 kubectl events 与 cgroup memory.events 区分，不要只凭退出码归因 |
+| us vs sy | us 高查应用（含 GC 与用户态自旋 CAS/pause）；sy 高查系统调用/futex 唤醒/上下文切换 |
 | 假死三连拍 | jstack 每 5 秒抓一次连抓 3 次，看线程状态演化而不是单帧 |
 | 现场落盘 | 所有诊断输出先写文件再分析，避免处置动作覆盖证据 |
 

@@ -15,10 +15,10 @@
 ```mermaid
 flowchart TD
     OOM["OutOfMemoryError 报错"] --> R{"读报错尾部短语"}
-    R -->|"Java heap space"| H1["§3.1 堆溢出"]
+    R -->|"Java heap space"| H1["§3.2 堆溢出"]
     R -->|"GC overhead limit"| H2["§3.7 堆空转前兆"]
-    R -->|"Metaspace"| H3["§3.2 元空间"]
-    R -->|"Compressed class space"| H4["§3.2b 类空间"]
+    R -->|"Metaspace"| H3["§3.3 元空间"]
+    R -->|"Compressed class space"| H4["§3.4 类空间"]
     R -->|"unable to create new native thread"| H5["§3.5 线程耗尽"]
     R -->|"Direct buffer memory"| H6["§3.6 直接内存"]
     R -->|"Requested array size"| H7["§3.8 超限请求"]
@@ -30,14 +30,16 @@ flowchart TD
     H6 --> OFFH["NMT+pmap→10章"]
 ```
 
-生产基线参数（所有 Java 服务都应带上）：
+生产基线参数（建议带上，但先读警告再抄）：
 
 ```bash
 -XX:+HeapDumpOnOutOfMemoryError        # OOM 时自动 dump
--XX:HeapDumpPath=/data/logs/oom/       # dump 落盘目录(确保磁盘够)
+-XX:HeapDumpPath=/data/logs/oom/       # dump 落盘目录(持久卷,确保磁盘够)
 -XX:+ExitOnOutOfMemoryError            # OOM 即 _exit(3):退出码 3、无 core/hs_err,交编排系统重建
 -XX:+CrashOnOutOfMemoryError           # 更激进:留 core + hs_err 再退出(与 Exit 二选一)
 ```
+
+> ⚠️ **边界与二次故障**：① `ExitOnOutOfMemoryError` 对 Java 层抛出的 OOME（如 Direct buffer memory）是否触发取决于抛出路径，不要假设容器一定靠它重建，须实测并配合探针/编排策略；② `CrashOnOutOfMemoryError` 的 core 仅在 `ulimit -c` 允许时产生，且 core 可达数十 GB；③ HeapDumpOnOOM 本身有停顿、可能打满磁盘造成二次故障，dump 含敏感数据须落持久卷并走合规传输/留存；④ 需要自定义钩子时另有 `-XX:OnOutOfMemoryError=<cmd>`（高危可执行命令，命令内容须严格审计）。
 
 ---
 
@@ -87,7 +89,7 @@ jcmd $PID GC.class_histogram             # live版,触发FGC,更准
 
 ### 3.3 OutOfMemoryError: Metaspace
 
-**症状**：报错 `Metaspace`；jstat M 列逼近 100% 且 FGC 后不回落；常见于 Groovy/BeanShell 脚本引擎、大量动态代理（CGLIB）、反射字节码膨胀、热部署容器的应用。
+**症状**：报错 `Metaspace`；元空间 committed/used 绝对值持续上涨且 FGC 后不回落（jstat M 列是 used/committed，上限无限时长期 90%+ 是常态，不能作逼近溢出判据）；常见于 Groovy/BeanShell 脚本引擎、大量动态代理（CGLIB）、反射字节码膨胀、热部署容器的应用。
 
 **根因**：
 1. **类元数据真泄漏**：动态生成的 Class 无法卸载（其 ClassLoader 被 ThreadLocal/静态集合持有），每次生成新类元空间就涨一块；
@@ -97,11 +99,14 @@ jcmd $PID GC.class_histogram             # live版,触发FGC,更准
 **定位命令**：
 
 ```bash
-jstat -gcutil $PID            # M 列水位
-jcmd $PID GC.class_stats | head -50   # 需 UnlockDiagnosticVMOptions;看类数量与元数据分布
-jcmd $PID GC.class_histogram | head   # 实例级直方图
-# 关键证据:类的数量是否持续增长
-watch -n 60 'jcmd $PID GC.class_stats | wc -l'
+jcmd $PID VM.metaspace              # committed/used 绝对值(判据看这个,不看 jstat M 列百分比)
+jstat -gcutil $PID                  # M 列仅作趋势参考(used/committed)
+# ⚠️ GC.class_stats 默认请求 Full GC,大堆慎用、切勿定时轮询;JDK8 需启动加
+#    -XX:+UnlockDiagnosticVMOptions,JDK9+ 已移除该限制
+jcmd $PID GC.class_stats | head -50   # 看类数量与元数据分布(单次执行)
+jcmd $PID GC.class_histogram -all | head   # 实例级直方图(-all 不触发 FGC,含垃圾)
+# 关键证据:类的数量是否持续增长——用 VM.metaspace/类计数低频采样,不要 watch class_stats(每分钟一次 FGC)
+for i in 1 2 3; do jcmd $PID VM.metaspace | head -5; sleep 60; done
 ```
 
 MAT 验证：打开 dump → Histogram → 按 ClassLoader 分组 → 发现成百上千个 `groovy.lang.GroovyClassLoader` / `Enhancer...ByCGLIB` 实例即为实锤。
@@ -110,7 +115,7 @@ MAT 验证：打开 dump → Histogram → 按 ClassLoader 分组 → 发现成�
 
 | 场景 | 方案 |
 |------|------|
-| Groovy 脚本引擎 | 复用同一个 CompilerConfiguration/ClassLoader；脚本缓存化（同源只编译一次）；定期 `GroovySystem.getRuntimeVariables()` 清理或显式关闭旧 loader |
+| Groovy 脚本引擎 | 复用同一个 CompilerConfiguration/ClassLoader；脚本缓存化（同源只编译一次）；旧 loader 用完显式 `GroovyClassLoader.clearCache()`/`close()`，或 `GroovyShell.resetLoadedClasses()` 清理已加载类（不存在 `GroovySystem.getRuntimeVariables()` 这一方法） |
 | CGLIB 动态代理 | 确认代理类有缓存（Spring AOP 默认有）；避免运行期对同一接口反复 `Enhancer.create()` |
 | 反射膨胀 | JDK18 起 core reflection 由 MethodHandle 重写（JEP 416），旧式 inflation/动态字节码 stub 机制被替换（仅启动早期与 `-Djdk.reflect.useDirectMethodHandle=false` 回退保留）；高频反射改 MethodHandle/LambdaMetafactory 或缓存 Method/Field 静态常量 |
 | 上限太小 | 观察稳定水位后上调 MaxMetaspaceSize（默认无上限，显式设过就要复核） |
@@ -139,7 +144,7 @@ MAT 验证：打开 dump → Histogram → 按 ClassLoader 分组 → 发现成�
 |---|------|---------|
 | 1 | 应用线程数失控（递归创建、循环 new Thread、线程池嵌套） | `ls /proc/$PID/task \| wc -l`；jstack 统计线程名分布 |
 | 2 | ulimit -u（max user processes）打满 | `ulimit -u`；`cat /proc/$PID/status \| grep Threads` |
-| 3 | cgroup pids.max 限制（容器） | `cat /sys/fs/cgroup/pids/pids.current` vs `pids.max` |
+| 3 | cgroup pids.max 限制（容器） | 先 `cat /proc/$PID/cgroup` 定位本进程 cgroup 路径，再读该目录下 `pids.current` vs `pids.max`（v2 统一层级为 `<cgroup路径>/pids.*`；v1 才是 `/sys/fs/cgroup/pids/pids.*`，照抄 v1 路径在 v2 上文件不存在） |
 | 4 | 内存不足以映射栈（RSS 已顶到 limit） | NMT 看 Thread 分类 = Xss×N 的理论值 |
 | 5 | 内核 pid_max / threads-max 全局上限 | `cat /proc/sys/kernel/pid_max` |
 
@@ -147,12 +152,15 @@ MAT 验证：打开 dump → Histogram → 按 ClassLoader 分组 → 发现成�
 
 ```bash
 # ① 先看是谁在疯狂建线程
-jstack $PID | grep '^"' | awk '{print $2}' | sort | uniq -c | sort -rn | head -20
+jstack -l $PID | grep '^"' | sed 's/^"\(.*\)".*/\1/' | sed -E 's/[0-9]+/-/g' | sort | uniq -c | sort -rn | head -20
+# 注:awk '{print $2}' 取到的是 #23 线程号不是线程名;上面先取引号内全名,再把数字段归一化(pool-1-thread-2→pool---thread--)
 # 线程名形如 pool-N-thread-X 说明是某个池;Unnamed/匿名栈要重点查
 
-# ② OS 层临时放宽(治标)
-ulimit -u 65535          # systemd 服务还要同步 LimitNPROC=
-sysctl kernel.pid_max=4194304
+# ② OS 层临时放宽(治标)——⚠️ 在当前 shell 执行 ulimit 对已运行进程/systemd 服务无效,
+#    须改服务配置(LimitNPROC=/limits.conf)并重启服务才生效;sysctl 需 root、影响整机,
+#    改前评估、留回滚,不要在故障现场盲改全局参数
+# ulimit -u 65535        # 仅对当前 shell 及其子进程有效
+# sysctl kernel.pid_max=4194304   # 全局参数,慎改
 
 # ③ 应用层根治
 #    - 降低 Xss(如 512k)让同等内存支持更多线程(仅当栈使用浅)
@@ -175,8 +183,8 @@ sysctl kernel.pid_max=4194304
 ```mermaid
 flowchart TD
     S["Direct buffer memory"] --> Q1{"用的什么库"}
-    Q1 -->|"Netty"| N1["开泄漏检测:-Dio.netty.leakDetection.level=PARANOID<br/>日志出现LEAK块即实锤"]
-    Q1 -->|"自写NIO"| N2["审计Buffer释放路径:<br/>try-finally里clear/release"]
+    Q1 -->|"Netty"| N1["泄漏检测 simple/advanced 看 LEAK 块<br/>PARANOID 全量追踪仅测试/灰度(需重启生效)"]
+    Q1 -->|"自写NIO"| N2["审计Buffer释放路径:<br/>clear()只重置position/limit,不释放native内存"]
     Q1 -->|"不确定"| N3["pmap -x PID观察anon块增长<br/>NMT Internal分类对比"]
     N1 --> Q2{"真泄漏还是配额小"}
     Q2 -->|"LEAK日志"| F1["按报告里的access record<br/>找未release的ByteBuf→修复"]
@@ -186,7 +194,7 @@ flowchart TD
 **Netty 专项**：
 - 泄漏检测级别：SIMPLE（默认，抽样 ~1%）→ ADVANCED → PARANOID（全量，只用于测试环境）；
 - `ReferenceCountUtil.release(buf)` / try-with-resources 配套；池化内存 `PooledByteBufAllocator` 下漏 release 会占住 arena chunk；
-- 排查工具：`PlatformDependent.usedDirectMemory()` 反射读取当前用量（Arthas vmtool 可在线查）。
+- 排查工具：`PlatformDependent.usedDirectMemory()` 是 public static 方法、无需反射；Arthas 用 `ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'` 主动取值（`watch` 是拦截调用观测、无业务调用永无输出；`vmtool getInstances` 查不到静态方法）。
 
 **方案速查**：真泄漏修 release 路径；容量不足调 `-XX:MaxDirectMemorySize=`实际需要值 并纳入 RSS 公式核算（见 10 章）；高频短命 buffer 可考虑改用堆内缓冲让 GC 管理（牺牲拷贝性能换安全）。
 

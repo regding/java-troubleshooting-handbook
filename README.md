@@ -63,7 +63,7 @@ flowchart LR
 | [08-线程与锁问题](08-thread-lock.md) | 死锁四条件与检测、线程池打满/拒绝策略、线程暴涨、服务假死 | jstack/死锁/线程池 |
 | [09-类加载与元空间](09-classloading-metaspace.md) | 双亲委派、类加载器泄漏、动态类生成膨胀、NCDFE/CNFE 区分 | ClassLoader/元空间 |
 | [10-堆外内存与容器环境](10-offheap-container.md) | DirectBuffer/Netty 堆外泄漏定位、K8s 内存 limit 与 OOMKilled(137)、CPU throttling、容器感知参数 | Netty/OOMKilled/throttle |
-| [11-生产案例集](11-production-cases.md) | 10 个真实案例：症状→排查过程→根因→修复，含复盘要点（持续补充中） | 真实案例 |
+| [11-生产案例集](11-production-cases.md) | 10 个典型故障场景：症状→排查过程→根因→修复，含复盘要点 | 典型场景 |
 | [12-JVM参数速查](12-jvm-flags.md) | 常用/易错参数表、容器推荐基线、各 JDK 版本默认值变化、危险参数黑名单 | 参数基线 |
 | [13-附录·资料与版本事实](13-appendix-references.md) | JDK 版本时间线、GC 演进大事记（联网核实）、参考资料索引 | 版本事实 |
 
@@ -108,23 +108,23 @@ flowchart TD
 | 文件 | 行数 | 状态 |
 |------|------|------|
 | README.md | 158 | ✅ 完成|
-| 00-quick-index.md | 199 | ✅ 完成（含 5 张决策流程图）|
-| 01-methodology-toolbox.md | 313 | ✅ 完成|
-| 02-memory-regions.md | 230 | ✅ 完成|
-| 03-oom-scenarios.md | 284 | ✅ 完成|
-| 04-memory-leak.md | 177 | ✅ 完成|
+| 00-quick-index.md | 203 | ✅ 完成（含 5 张决策流程图）|
+| 01-methodology-toolbox.md | 316 | ✅ 完成|
+| 02-memory-regions.md | 233 | ✅ 完成|
+| 03-oom-scenarios.md | 292 | ✅ 完成|
+| 04-memory-leak.md | 179 | ✅ 完成|
 | 05-gc-fundamentals.md | 227 | ✅ 完成|
-| 06-gc-tuning.md | 244 | ✅ 完成|
-| 07-cpu-hot.md | 195 | ✅ 完成|
-| 08-thread-lock.md | 297 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
-| 09-classloading-metaspace.md | 194 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
-| 10-offheap-container.md | 232 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
-| 11-production-cases.md | 178 | ✅ 完成（10 个真实案例复盘+方法论）|
-| 12-jvm-flags.md | 166 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
+| 06-gc-tuning.md | 248 | ✅ 完成|
+| 07-cpu-hot.md | 196 | ✅ 完成|
+| 08-thread-lock.md | 298 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
+| 09-classloading-metaspace.md | 196 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
+| 10-offheap-container.md | 241 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
+| 11-production-cases.md | 178 | ✅ 完成（10 个典型故障场景+方法论）|
+| 12-jvm-flags.md | 169 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
 | 13-appendix-references.md | 89 | ✅ 完成（联网核实版本事实+来源索引）|
-| 合并版完整文件 | 3130 | ✅ 已生成|
+| 合并版完整文件 | 3170 | ✅ 已生成|
 
-全库章节合计 **3,025 行**（14 章，README 158 行，合并版 3130 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+全库章节合计 **3,051 行**（14 章，README 157 行，合并版 3169 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
 
 ---
 
@@ -141,7 +141,7 @@ flowchart TD
 **内容规范**：
 - 每章保持统一结构：📌30秒速览 → 背景原理 → 症状识别 → 定位手段 → 解决方案 → 常见误区 → 考点速查表
 - Mermaid 图中的中文节点/子图名必须加双引号
-- 案例需注明出处（公开技术社区博客/官方文档）
+- 案例需注明出处（公开技术社区博客/官方文档）；综合案例须标注「综合」且数字标示意
 - 版本号以 OpenJDK JEP 页面与 GitHub Releases API 为准
 
 ## 许可证
@@ -153,5 +153,5 @@ flowchart TD
 ## 维护约定
 
 - 内容以 **JDK 8 / 11 / 17 / 21 / 25** 为主基线（生产主流 LTS），新特性标注适用版本起始。
-- 所有版本号、JEP 编号、工具版本均经联网核实（2026-12 复核），核实记录见 `13-附录`。
-- 案例来自公开技术社区（美团技术团队、阿里云开发者社区、HeapDump 社区等），均已注明出处。
+- 版本号、JEP 编号、工具版本以 `13-附录` 的核实记录为准（初核 2026-08、关键条目 2026-12-08 复核）；附录中标注「未核实」的条目（JDK 26、MAT/VisualVM/JMC 版本、Oracle 支持周期等）尚未逐条核实，不要当已核实事实引用。
+- 11 章案例除案例 1 有具体出处外，其余为公开社区案例综合、数字为示意值，来源口径见该章章首。

@@ -41,7 +41,8 @@ flowchart TD
 ```
 
 操作细节：
-- dump 间隔选择：覆盖至少一个完整的业务周期（天级任务选 25h）；两次都在**FGC 刚结束后**取，排除垃圾干扰；
+- ⚠️ **dump 前置警告**：`GC.heap_dump` 默认先触发 Full GC（大堆停顿可达分钟级），文件已存在会失败（需 `-overwrite`/`-gz`），先确认磁盘/持久卷空间（容器 tmpfs 重启即失），dump 含敏感数据走合规传输；不想触发 FGC 用 `-all`（含垃圾对象、对比噪声大）。下面流程每一步取 dump 都适用此警告；
+- dump 间隔选择：覆盖至少一个完整的业务周期（天级任务选 25h）；live dump 本身先 FGC、取到的已是回收后状态，不要再额外手动触发 FGC 叠加停顿；
 - MAT 对比：Histogram 视图顶部下拉切换到第二个 dump → 右键 List objects 或直接看 `+/-` 增量列；
 - 引用链判读：从可疑对象往上读，直到 GC Roots（线程栈局部变量 / 静态字段 / JNI 引用），**链上最后一个业务类字段就是修复点**。
 
@@ -78,9 +79,9 @@ flowchart LR
 ### 4.4 MAT 实操速成
 
 ```bash
-# 服务端抓 dump
+# ⚠️ 服务端抓 dump:默认先 FGC(大堆慎用),先 df -h 确认持久卷空间,文件已存在会失败
 jcmd $PID GC.heap_dump /data/dump/app-$(date +%m%d).hprof
-# 下载到分析机(MAT 侧 -Xmx ≥ dump×1.5)
+# 下载到分析机(MAT 侧 -Xmx ≥ dump×1.5,经验值);含敏感数据走合规通道
 scp ... ; # 或走对象存储中转
 ```
 
@@ -93,7 +94,7 @@ MAT 四个视图的任务分工：
 | Dominator Tree | 「谁占着内存不放？」 | 按 Retained 排序；展开树看它支配什么 |
 | OQL | 「精确捞某类对象」 | `SELECT s FROM java.lang.String s WHERE s.@retainedHeapSize > 1048576` |
 
-**Path to GC Roots 的选项语义**：`exclude weak/soft references` 是默认推荐——弱软引用随时可回收，不算泄漏根；勾上 include 反而会误导。若链头是 `Finalizer` 相关，转查 finalize 重载与 F-Queue 积压（`jmap -finalizerinfo`）。
+**Path to GC Roots 的选项语义**：`exclude weak/soft references` 是默认推荐——弱软引用随时可回收，不算泄漏根；勾上 include 反而会误导。若链头是 `Finalizer` 相关，转查 finalize 重载与 F-Queue 积压（优先 `jcmd $PID GC.finalizer_info`，旧式 `jmap -finalizerinfo $PID`）。
 
 **两个 dump 对比实操**：MAT 主界面 → Open Heap Dump 选 dump#1 → Histogram → 顶部工具栏「Compare to another Heap Dump」选 dump#2 → 结果按 Objects 增量排序列出增长最快类。
 
@@ -103,13 +104,14 @@ MAT 四个视图的任务分工：
 
 ```bash
 # 直方图采样:每10分钟记一次Top20,观察哪些类单调增长
-while true; do jmap -histo $PID | head -23 >> histo.log; sleep 600; done
+# ⚠️ 不要无限循环裸跑:设采样次数上限+日志轮转+进程存活检查,避免写爆磁盘/进程已重启还在采旧 PID
+for i in $(seq 1 72); do kill -0 $PID 2>/dev/null || break; jmap -histo $PID | head -23 >> histo.log; sleep 600; done
 # 分析:awk统计同名类的实例数随时间的变化趋势
 
 # Arthas 在线查静态集合大小
 sc -d com.app.CacheHolder          # 确认类来自哪个jar
-vmtool --action getInstances --className com.app.CacheHolder \
-       --express 'instances[0].cache.size'   # 直接看缓存条数
+vmtool --action getInstances --className com.app.CacheHolder --limit 5 \
+       --express 'instances[0].cache.size()'   # Map 取条目数是 size() 方法;cache.size 会按 key 查找取不到(Caffeine 用 estimatedSize())
 ```
 
 JFR 辅助：开启 OldObjectSample 事件（profile 档默认开）记录「长寿对象」的分配栈，直接回答「这批 8 小时没被回收的对象是在哪里创建的」——JMC 里 Old Object 视图按存活时长排序，比 dump 更早发现泄漏苗头。
@@ -133,7 +135,7 @@ JFR 辅助：开启 OldObjectSample 事件（profile 档默认开）记录「长
 
 **Q1：Java 有 GC 为什么还会内存泄漏？（追问：什么对象 GC 永远不会回收？）**
 
-答：GC 回收的前提是「不可达」，泄漏对象是「可达但无用」——静态集合、运行中的线程、加载器等仍持有强引用，可达性分析认为它们是活的。典型如 static Map 缓存只增不减、ThreadLocal 在线程池场景忘 remove。追问：只要从 GC Roots（线程栈、静态字段、JNI 全局引用、活跃的 ClassLoader 及其类）出发存在强引用链的对象永不回收；特殊的是 String 常量池里的 intern 字符串和 Class 对象本身——生命周期跟随其 ClassLoader，bootstrap 层的基本伴随 JVM 终身。
+答：GC 回收的前提是「不可达」，泄漏对象是「可达但无用」——静态集合、运行中的线程、加载器等仍持有强引用，可达性分析认为它们是活的。典型如 static Map 缓存只增不减、ThreadLocal 在线程池场景忘 remove。追问：只要从 GC Roots（线程栈、静态字段、JNI 全局引用、活跃的 ClassLoader 及其类）出发存在强引用链的对象永不回收；特殊的是 Class 对象本身——生命周期跟随其 ClassLoader，bootstrap 层的基本伴随 JVM 终身；而 intern 字符串在 StringTable 中是弱引用登记、无强引用即可被 GC，不跟随 ClassLoader（跟随加载器的是类常量池字面量）。
 
 **Q2：怎么在不重启服务的前提下判断是不是泄漏？（追问：dump 太大下载不动怎么办？）**
 

@@ -6,7 +6,7 @@
 > 1. 线程私有：PC 寄存器、虚拟机栈、本地方法栈；线程共享：堆、方法区（JDK8+ 落地为元空间，使用本地内存）、运行时常量池、直接内存。
 > 2. 对象优先在 Eden 分配（TLAB 无锁分配），大对象直入老年代（G1 是 humongous 区），经历一次 Minor GC 年龄+1，动态年龄判定可提前晋升。
 > 3. 排查内存问题的第一性原理：先搞清「这次涨的是哪个区域」——堆看 jstat O/E 列、元空间看 M 列、堆外看 NMT 分类，区域判错方向就全错。
-> 4. 容器环境里进程实际占用 RSS = 堆 + 元空间 + 线程栈×线程数 + CodeCache + GC 开销 + 直接内存 + 符号/字体等 native 占用，Xmx 只管其中一块。
+> 4. 容器环境里进程实际占用 RSS 由堆、元空间、线程栈、CodeCache、GC 开销、直接内存等**已触碰（committed 并实际驻留）**的部分构成，Xmx 只管其中一块；各上限（Xmx/Xss×N/MaxMetaspaceSize 等）是预留上限、未触碰页不计 RSS，按上限相加得到的是**上限估算**、会系统性高估。
 
 ---
 
@@ -42,7 +42,7 @@ flowchart TD
 | 代码缓存 | JIT 编译产物 | `-XX:ReservedCodeCacheSize`（默认 240MB~256MB） | 编译被关闭，性能骤降（无异常抛出！）|
 | 直接内存 | DirectBuffer 数据 | `-XX:MaxDirectMemorySize`（默认≈-Xmx） | `OutOfMemoryError: Direct buffer memory` |
 
-> **版本事实**：永久代在 JDK 8 被移除（JEP 122），类元数据移到本地内存的元空间——从此「堆里加载类」和「元空间溢出」成为历史名词，但面试和旧资料仍常见。核实详情见 [13-附录](13-appendix-references.md)。
+> **版本事实**：永久代在 JDK 8 被移除（JEP 122），类元数据移到本地内存的元空间——从此成为历史名词的是永久代与 `OutOfMemoryError: PermGen space`；`OutOfMemoryError: Metaspace` 是 JDK8+ 的现行错误（见 03 章），不是历史名词，但面试和旧资料仍常见。核实详情见 [13-附录](13-appendix-references.md)。
 
 ---
 
@@ -64,12 +64,13 @@ flowchart LR
     BIG["大对象"] -.->|"超过阈值直入老年代/humongous"| OLD
 ```
 
-各代比例默认值（Parallel/G1 有差异）：
+各代比例默认值**按收集器分列**（上图 8:1:1 与下表 NewRatio 是 Serial/Parallel 等静态分代口径，不是所有收集器的通用默认）：
 
 | 参数 | 默认 | 说明 |
 |------|------|------|
-| NewRatio | 2（老年代:新生代=2:1） | 未设 -Xmn 时生效 |
-| SurvivorRatio | 8 | Eden:S0:S1 = 8:1:1 |
+| NewRatio | 2（老年代:新生代=2:1） | Serial/Parallel 等静态分代、未设 -Xmn 时生效 |
+| SurvivorRatio | 8 | Eden:S0:S1 = 8:1:1（静态分代口径） |
+| G1 新生代占比 | 自适应，约 5%~60%（G1NewSizePercent/G1MaxNewSizePercent） | 未显式设 -Xmn/NewRatio 时由停顿目标动态调整，**不存在默认占堆 1/3**；显式设 -Xmn 会固定 young 区、基本禁用停顿目标控制 |
 | MaxTenuringThreshold | 15（CMS 6，G1 15） | 年龄阈值上限 |
 | TargetSurvivorRatio | 50 | 动态年龄判定依据 |
 
@@ -113,11 +114,13 @@ TLAB（Thread Local Allocation Buffer）：每个线程在 Eden 里预租一小�
 | CodeCache 使用 | 平稳 | 满 → JIT 全面停摆（无报错！性能悬崖） |
 | 直接内存 | 平稳 | 与业务量同步持续涨 |
 
-**RSS 构成公式**（容器排障必备）：
+**RSS 构成公式**（容器排障必备；注意区分 reserved 与 committed）：
 
 ```text
-RSS ≈ Heap(-Xmx) + Metaspace + CodeCache + ThreadStacks(Xss × 线程数)
-     + DirectBuffers + GC工作内存(G1/ZGC) + Symbols + GC Native小件 + 其他native
+RSS ≈ 已驻留的堆 + 元空间(committed 已触碰部分) + CodeCache(已用) + 线程栈(已触碰页)
+     + DirectBuffers + GC工作内存(G1/ZGC) + Symbols + 其他native
+上限估算 ≈ Xmx + MaxMetaspaceSize + ReservedCodeCacheSize + Xss × 线程数 + MaxDirectMemorySize + ...
+# 上限估算把 reserved 当 RSS、未触碰页不计入,会系统性高估;实测用 smaps_rollup 的 Pss/Rss
 ```
 
 案例：4G limit 的 pod，配 Xmx3g + 200 个线程 + Netty 直接内存，堆没满却被 OOMKilled —— 因为 3g 堆只是上限，加上元空间 ~150M + code cache 240M + 线程栈 200M + direct buffer 数百 M + GC 本地开销，RSS 轻松破 4G。详见 [10 章](10-offheap-container.md)。
@@ -146,7 +149,7 @@ flowchart TD
 jcmd $PID GC.heap_info
 # 元空间与压缩类空间
 jstat -gcmetacapacity $PID   # 或 jstat -gcutil 看 M 列
-# 全进程内存分布（需启动参数 -XX:NativeMemoryTracking=summary）
+# 全进程内存分布（⚠️ NMT 只能启动时开启 -XX:NativeMemoryTracking=summary,运行中补不了;开销为经验值约 5%~10% 量级、随分配强度变化,summary 档较低,需压测确认）
 jcmd $PID VM.native_memory summary
 # 进程真实占用（含全部native）
 ps -o rss= -p $PID    # 单位 KB
@@ -175,10 +178,10 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 |------|---------|
 | 「Java 内存 = Xmx」 | Xmx 只是堆上限；RSS 还包括元空间/栈/codecache/direct/GC 开销 |
 | 元空间还在堆里 | JDK8 起在本地内存，MaxMetaspaceSize 默认无上限（受 RSS 物理约束） |
-| SurvivorRatio=8 所以 Eden 占堆 80% | 是新生代的 80%；新生代默认仅占堆 1/3（NewRatio=2） |
+| SurvivorRatio=8 所以 Eden 占堆 80% | 是新生代的 80%；新生代占比按收集器不同：静态分代 NewRatio=2 时约占堆 1/3，G1 未设 -Xmn 时自适应约 5%~60% |
 | 对象总是分配在堆上 | TLAB 属于 Eden；逃逸分析+标量替换可让小对象不产生堆分配 |
 | CodeCache 满了会 OOM | 不会抛异常，而是静默关闭 JIT 编译，表现为性能缓慢劣化 |
-| 大对象必然进老年代 | Parallel 系有 PretenureSizeThreshold；G1 是 humongous 区块机制，语义不同 |
+| 大对象必然进老年代 | PretenureSizeThreshold 只对 Serial/ParNew 有效（Parallel Scavenge 忽略它，默认 0）；G1 是 humongous 区块机制（≥Region/2），语义不同 |
 
 ---
 
@@ -206,7 +209,7 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 
 **Q6：直接内存属于运行时数据区吗？JVM 会管理它吗？（追问：为什么 NIO 要用它？）**
 
-答：《Java 虚拟机规范》定义的运行时数据区不含直接内存，它属于 NIO 引入的「堆外扩展」，受 `-XX:MaxDirectMemorySize` 约束。JVM 部分托管：DirectByteBuffer 通过 Cleaner 在 GC 时回收关联的 native 内存（JDK9+ 显式 releaseBufferCleaner），但如果 Buffer 对象本身被引用长期持有，native 内存就一直不释放——GC 看不到它的压力，只有 RSS 在涨。追问：避免堆外→堆内的双向拷贝（socket 写出堆内 byte[] 需先拷到临时直接内存），零拷贝语义下性能更高；代价是要自己管理生命周期，泄漏后 NMT/pmap 才能看到，比堆内难排查得多，详见 10 章。
+答：《Java 虚拟机规范》定义的运行时数据区不含直接内存，它属于 NIO 引入的「堆外扩展」，受 `-XX:MaxDirectMemorySize` 约束。JVM 部分托管：DirectByteBuffer 通过 Cleaner 在 GC 时回收关联的 native 内存（公开 API 无显式 release，`ByteBuffer.clear()` 只重置 position/limit、不释放 native 内存；确需显式释放只能走 `Unsafe.invokeCleaner` 等内部 API），但如果 Buffer 对象本身被引用长期持有，native 内存就一直不释放——GC 看不到它的压力，只有 RSS 在涨。追问：避免堆外→堆内的双向拷贝（socket 写出堆内 byte[] 需先拷到临时直接内存），零拷贝语义下性能更高；代价是要自己管理生命周期，泄漏后 NMT/pmap 才能看到，比堆内难排查得多，详见 10 章。
 
 ---
 

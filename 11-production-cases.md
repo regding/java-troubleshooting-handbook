@@ -1,8 +1,8 @@
 
 [⬅️ 上一章](10-offheap-container.md) · [📖 返回目录](README.md) · [➡️ 下一章](12-jvm-flags.md)
-# 11 · 生产案例集：10 个真实故障复盘
+# 11 · 生产案例集：10 个典型故障场景
 
-> **本章定位**：前 10 章的方法论落到真实战场。每个案例按「症状→排查→根因→修复→复盘要点」组织，素材全部来自公开技术社区的一线实践（美团、阿里云、HeapDump 社区、个人博客）。**来源口径**：案例 1 给出具体文章链接，其余为公开社区案例综合（各节「来源」行注明类型），并非逐篇可核验的单一出处。读案例的目的是**建立「症状→第一反应」的条件反射**，面试讲案例时能体现完整排查链路。
+> **本章定位**：前 10 章的方法论落到典型场景。每个案例按「症状→排查→根因→修复→复盘要点」组织。**来源口径**：仅案例 1 有具体文章出处，其余为公开社区案例的综合拼凑（各节「来源」行注明类型），并非逐篇可核验的单一出处；文中具体数字（如百分比、RT、对象量级）除案例 1 外均为**示意值**，不要当真实数据引用。读案例的目的是**建立「症状→第一反应」的条件反射**。
 
 ---
 
@@ -21,7 +21,7 @@
 | 9 | 下游 hang 死拖垮连接池（假死） | 线程假死 | 08 §8.6 |
 | 10 | ThreadLocal 泄漏 + 类加载器无法卸载 | 泄漏/类加载 | 09 §9.3 |
 
-> 本章当前收录 **10 个案例**（索引见 11.1），持续补充中；各节「来源」行标注该案的来源类型。
+> 本章当前收录 **10 个典型场景**（索引见 11.1）；各节「来源」行标注来源类型，数字为示意（案例 1 除外）。
 
 ---
 
@@ -29,10 +29,10 @@
 
 **来源**：陈树义《一个正则表达式引发的血案》（腾讯云社区/知乎专栏，zhuanlan.zhihu.com/p/38229530）
 
-- **症状**：CPU 接近 100%，dump 里 100+ 处堆栈全部指向同一个 `validateUrl` 方法。
-- **排查**：导出线程 dump 定位到 URL 校验正则 → 单测复现：用问题 URL 匹配 `^([hH][tT]{2}[pP]://...)([A-Za-z0-9-~]+.)+...+$`，进程 CPU 飙到 91.4% → regex101 直接提示 catastrophic backtracking。
+- **症状**：CPU 接近 100%，dump 里大量堆栈（示意量级）全部指向同一个 `validateUrl` 方法。
+- **排查**：导出线程 dump 定位到 URL 校验正则 → 单测复现：用问题 URL 匹配 `^([hH][tT]{2}[pP]://...)([A-Za-z0-9-~]+.)+...+$`，进程 CPU 飙高（原文数据） → regex101 直接提示 catastrophic backtracking。
 - **根因**：URL 含字符类未覆盖字符（`%5E` 的 `%` 等），嵌套贪婪组 `((...)+.)+` 回溯爆炸；每个请求卡死在校验上，线程堆积打满 CPU。
-- **修复**：独占模式 `++` 消除回溯；上线前用 regex101 检测危险正则。
+- **修复**：对出问题量词改用占有量词 `++` 阻止交还字符（注意占有量词可能改变匹配语义，改后须回归校验匹配结果）；上线前用 regex101 检测危险正则。
 - **复盘要点**：补字符类只是打补丁——下次换个特殊字符还会复发。正则 DoS 要从模式本身消除，而不是修补输入。
 
 ---
@@ -41,10 +41,10 @@
 
 **来源**：HeapDump 社区与美团技术团队多起同类复盘综合
 
-- **症状**：接口 RT 从 20ms 劣化到 2s+，CPU 不高；jstack 三连拍显示几十个业务线程全部 `BLOCKED (on object monitor)`，等待目标高度集中在同一个锁地址，持有者栈顶落在日志 Appender 的同步写盘方法里。
+- **症状**：接口 RT 大幅劣化（示意：20ms→2s+），CPU 不高；jstack 三连拍显示几十个业务线程全部 `BLOCKED (on object monitor)`，等待目标高度集中在同一个锁地址，持有者栈顶落在日志 Appender 的同步写盘方法里。
 - **排查**：统计 `waiting to lock <0x…>` 目标分布（08 章 §8.5 脚本）→ 反查持锁线程：正在写一条超大报文日志到慢速磁盘（IO await 高）→ 所有经过该 logger 的请求排队。
 - **根因**：同步 Appender 全局锁 × 慢磁盘 IO = 串行化所有业务线程。「锁内做 IO」是锁风暴的头号配方。
-- **修复**：Appender 换异步（Log4j2 AsyncLogger，Disruptor 无锁队列）；大报文截断脱敏后再记；磁盘问题单独治理。
+- **修复**：换异步日志——注意区分：Log4j2 的 AsyncLogger（Disruptor 无锁队列）与 Logback 的 AsyncAppender（有界队列+丢弃策略）机制与参数完全不同，按所用框架配置；大报文截断脱敏后再记；磁盘问题单独治理。
 - **复盘要点**：看到大面积 BLOCKED 先问三件事——谁持有？持有多久？为什么这么久？答案通常指向「临界区里混进了 IO」。
 
 ---
@@ -53,8 +53,8 @@
 
 **来源**：阿里《Java 开发手册》强制规约的典型事故原型 + HeapDump 社区复盘
 
-- **症状**：批量处理服务运行数小时后 `OutOfMemoryError: Java heap space`；dump 直方图显示上千万个 `LinkedBlockingQueue$Node` 与待处理任务对象。
-- **排查**：dump 支配树显示队列对象支配了 90%+ 堆 → 队列 size 数百万 → 线程池是 `Executors.newFixedThreadPool(8)`（无界队列）→ 追查任务耗时：上游依赖接口从 50ms 劣化到 5s，生产速率远超消费。
+- **症状**：批量处理服务运行数小时后 `OutOfMemoryError: Java heap space`；dump 直方图显示海量（示意量级） `LinkedBlockingQueue$Node` 与待处理任务对象。
+- **排查**：dump 支配树显示队列对象支配了绝大部分堆（示意） → 队列 size 数百万 → 线程池是 `Executors.newFixedThreadPool(8)`（无界队列）→ 追查任务耗时：上游依赖接口从 50ms 劣化到 5s，生产速率远超消费。
 - **根因**：无界队列让「背压」彻底失效——下游一慢，内存变成蓄水池，max/拒绝策略形同虚设。OOM 只是最终表现，真凶是下游劣化无人知晓。
 - **修复**：手动 new ThreadPoolExecutor + 有界队列（容量=可接受延迟×吞吐）+ AbortPolicy 快速失败 + 队列深度监控告警；下游加超时熔断。
 - **复盘要点**：队列不是越大越好——**有界队列是系统的神经末梢**，满了会喊疼（拒绝/告警），无界队列只会闷声膨胀到死。
@@ -66,7 +66,7 @@
 **来源**：HeapDump 社区《Metaspace 内存泄漏》系列案例综合
 
 - **症状**：规则引擎服务每两周左右 Metaspace OOM；FGC 后元空间只降一点点继续涨。
-- **排查**：`jcmd VM.classloader_stats` 发现数千个 GroovyClassLoader 实例、每个加载了几十个脚本类 → MAT Duplicate Classes 显示同名规则类重复上百次 → 对某个 GroovyClassLoader 做 Path to GC Roots：被业务静态 Map 缓存钉住（缓存 key 是规则 ID，value 连着旧加载器编译产物）。
+- **排查**：`jcmd $PID VM.classloader_stats` 发现数千个 GroovyClassLoader 实例、每个加载了几十个脚本类 → MAT Duplicate Classes 显示同名规则类重复上百次 → 对某个 GroovyClassLoader 做 Path to GC Roots：被业务静态 Map 缓存钉住（缓存 key 是规则 ID，value 连着旧加载器编译产物）。
 - **根因**：每次规则热更新都新建加载器重新编译脚本，但旧版本被缓存引用无法回收——Class 钉住 Loader，Loader 钉住整套元数据。
 - **修复**：规则更新时显式移除旧缓存项并释放旧加载器；Groovy 引擎设置脚本编译结果复用；MaxMetaspaceSize 封顶提前暴露问题。
 - **复盘要点**：「动态生成类」的服务必须回答一个问题——**旧类和旧加载器由谁在什么时候释放？** 答不出来就是定时炸弹。
@@ -90,7 +90,7 @@
 **来源**：Netty 官方 leak detection 文档场景 + HeapDump 社区网关案例综合
 
 - **症状**：API 网关运行 3~5 天后突发 `OutOfMemoryError: Direct buffer memory`；重启恢复，周期复发；RSS 缓慢爬升。
-- **排查**：NMT 的 Internal 不动（Netty 自记账不进 NMT）→ Arthas watch PlatformDependent.usedDirectMemory 持续上涨 → 开 `-Dio.netty.leakDetection.level=paranoid` 后日志出现 LEAK 记录，RECENT 堆栈指向自定义 Handler：解析失败分支 return 时没有 release。
+- **排查**：NMT Internal 持续上涨（Netty 池化分配走 Unsafe.allocateMemory、会被 NMT 记账）→ Arthas `ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'` 主动取值确认水位斜率 → 在灰度实例开 `-Dio.netty.leakDetection.level=paranoid`（全量追踪、需重启）后日志出现 LEAK 记录，RECENT 堆栈指向自定义 Handler：解析失败分支 return 时没有 release。
 - **根因**：异常路径漏释放。正常请求都走 TailContext 自动释放，只有特定畸形报文触发 early-return 分支——低频路径的泄漏最难在测试期暴露。
 - **修复**：该分支 finally 里 ReferenceCountUtil.release(msg)；CI 增加 Netty 泄漏检测回归用例（paranoid 模式跑压测）。
 - **复盘要点**：引用计数的铁律是**所有路径都要 release，包括异常路径**。leak detection 平时就开 simple 档，别等出事才想起来。
@@ -139,7 +139,7 @@
 
 - **症状**：热部署多次后元空间上涨不回落，最终 Metaspace OOM；每次 redeploy 都加重。
 - **排查**：MAT Class Loader Explorer 显示多个旧 WebappClassLoader 未被回收 → Path to GC Roots：线程池里的常驻线程 ThreadLocalMap 持有旧加载器加载的对象 → 该线程是应用自建池，webapp 卸载时未 shutdown。
-- **根因**：常驻线程（父容器级）持有 webapp 类加载器加载对象的强引用 → 加载器卸载条件永远不满足。ThreadLocal 在线程池场景下 set 后不 remove 就是泄漏。
+- **根因**：应用自建线程池未 shutdown，常驻线程的 ThreadLocalMap 与 contextClassLoader 强引用旧 WebappClassLoader 加载的对象/加载器本身 → 加载器卸载条件永远不满足。ThreadLocal 在线程池场景下 set 后不 remove 就是泄漏。
 - **修复**：应用停止钩子里 shutdown 自建线程池；Filter/Interceptor finally 里 remove ThreadLocal；升级 Tomcat 利用其卸载期清理告警定位。
 - **复盘要点**：类加载器泄漏的排查口诀——**找到没死的线程，顺着 ThreadLocal 找到不该活的引用**。
 

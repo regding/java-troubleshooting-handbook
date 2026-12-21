@@ -8,7 +8,7 @@
 > 3. **Metaspace（JDK8+ 取代 PermGen，JEP 122）默认无上限**，但会被动态类生成悄悄吃光：Groovy 脚本、CGLIB 代理、失控反射是三大来源。
 > 4. `ClassNotFoundException`=「压根没找到字节码」；`NoClassDefFoundError`=「编译时有、运行时没了」或「**初始化失败被缓存**」。后者最阴险：第一次抛 `ExceptionInInitializerError`，之后全部 NCDFE。
 > 5. 类加载器泄漏的本质：**Class 对象被其加载器钉住，加载器又被某个全局引用钉住**——一个没关的线程、一条缓存、一个 JDBC 驱动都能让整个 webapp 无法卸载。
-> 6. 排查三板斧：`-Xlog:class+load`（谁加载了什么）、`jcmd GC.class_stats`（类统计，需 `-XX:+UnlockDiagnosticVMOptions`）、MAT「重复类 + ClassLoader 引用链」（泄漏实锤）。
+> 6. 排查三板斧：`-Xlog:class+load`（谁加载了什么）、`jcmd $PID GC.class_stats`（类统计，⚠️ 默认请求 Full GC 慎用；JDK8 需启动加 `-XX:+UnlockDiagnosticVMOptions`，JDK9+ 无此限制）、MAT「重复类 + ClassLoader 引用链」（泄漏实锤）。
 
 ---
 
@@ -62,9 +62,10 @@ JDK 8 移除永久代（JEP 122），类元数据移入 native 内存。关键�
 监控命令：
 
 ```bash
-jstat -gcmetacapacity $PID          # MC/MU 列看容量与使用
+jstat -gcmetacapacity $PID          # 列为 MCMN/MCMX/MC/CCSMN/CCSMX/CCSC(无 MU 列,MU 在 -gc/-gcutil)
+jcmd $PID VM.metaspace              # committed/used 绝对值(水位判据看这个)
 jcmd $PID GC.heap_info              # 输出含 metaspace 与 class space 两行
-jcmd $PID GC.class_stats            # 需 -XX:+UnlockDiagnosticVMOptions,按字段统计类开销
+jcmd $PID GC.class_stats            # ⚠️ 默认 FGC 慎用;JDK8 需 -XX:+UnlockDiagnosticVMOptions,JDK9+ 无此限制
 jcmd $PID VM.class_hierarchy        # 类继承树+每类加载器
 jcmd $PID VM.classloader_stats      # 各加载器:已加载类数/元空间占用(最直观;不存在 GC.class_loader_stats 这个命令)
 ```
@@ -88,7 +89,7 @@ jcmd $PID VM.classloader_stats      # 各加载器:已加载类数/元空间占�
 1. dump 后打开 Histogram 按 `java.lang.Class` 聚合，或直接用 **Duplicate Classes** 查询——同一个类出现几百次=被反复加载；
 2. 打开 **Class Loader Explorer**：按加载器分组看各类加载了几个类、占多少元空间；
 3. 对可疑 ClassLoader 做 **Path to GC Roots**（exclude weak/soft references）：找到钉住它的那个强引用——常见是未停止的线程（ThreadLocal）、静态 Map 缓存、JDBC DriverManager 注册表；
-4. 修复后验证：连续 FGC 两次元空间应明显回落，否则还有别的引用链。
+4. 修复后验证：观察元空间 committed/used 是否回落（`jcmd $PID VM.metaspace`），否则还有别的引用链。⚠️ 不要靠手动 `jcmd $PID GC.run`/System.gc() 强制 FGC 验证——那会造成停顿毛刺，且 `-XX:+DisableExplicitGC` 时无效；等自然 GC 周期或在灰度实例验证。取 dump 同样适用 04 章警告（默认 FGC/磁盘/敏感数据）。
 
 **经典泄漏源清单**：
 
@@ -124,11 +125,12 @@ flowchart TD
 排查工具：
 
 ```bash
-# 谁在什么时候从哪里加载了某个类(启动参数加)
+# 谁在什么时候从哪里加载了某个类(启动参数加;⚠️ 只能启动时开启,运行中补不了;
+#    落盘须配轮转,否则长时间写爆磁盘)
 -Xlog:class+load=info            # JDK9+; JDK8 用 -verbose:class
--Xlog:class+load=info:file=/tmp/cl.log   # 落盘分析
+-Xlog:class+load=info:file=/tmp/cl.log:filecount=5,filesize=50m   # 落盘分析(带轮转)
 
-# 确认线上到底有没有这个类(需 -XX:+UnlockDiagnosticVMOptions)
+# 确认线上到底有没有这个类(⚠️ class_stats 默认 FGC;JDK8 需 -XX:+UnlockDiagnosticVMOptions,JDK9+ 无此限制)
 jcmd $PID GC.class_stats | grep com.foo.Bar
 # 按加载器看类数/元空间占用(不受诊断开关限制)
 jcmd $PID VM.classloader_stats | grep com.foo
@@ -171,7 +173,7 @@ jcmd $PID VM.classloader_stats | grep com.foo
 
 **Q5：一个跑了两年的老系统突然频繁 Full GC 且元空间涨满，你怎么下手？（追问：如果 MAT 显示几千个重复类呢？）**
 
-答：三步：①确认涨幅曲线——持续涨不回落即泄漏而非配置不足；②dump 后看 Class Loader Explorer 哪个加载器类数暴涨；③对该加载器做 GC Roots 引用链找钉住它的对象（常见：未关闭线程池/ThreadLocal/JDBC 注册）。追问：几千个重复类说明同名类被反复加载——基本锁定脚本引擎或动态代理在批量生成。顺着 Duplicate Classes 的类名前缀定位到具体框架（Groovy 脚本名/CGLIB 的 $$EnhancerBySpringCGILIB 标识），然后治源头：脚本结果缓存、代理配置复用，而不是盲目调大 MaxMetaspaceSize 掩盖问题。
+答：三步：①确认涨幅曲线——持续涨不回落即泄漏而非配置不足；②dump 后看 Class Loader Explorer 哪个加载器类数暴涨；③对该加载器做 GC Roots 引用链找钉住它的对象（常见：未关闭线程池/ThreadLocal/JDBC 注册）。追问：几千个重复类说明同名类被反复加载——基本锁定脚本引擎或动态代理在批量生成。顺着 Duplicate Classes 的类名前缀定位到具体框架（Groovy 脚本名/CGLIB 的 $$EnhancerBySpringCGLIB$$ 标识），然后治源头：脚本结果缓存、代理配置复用，而不是盲目调大 MaxMetaspaceSize 掩盖问题。
 
 ---
 
@@ -186,7 +188,7 @@ jcmd $PID VM.classloader_stats | grep com.foo
 | NCDFE 双面性 | 缺 jar 或初始化失败缓存；先翻最早日志找 EIIE 的 Caused by |
 | 泄漏本质 | Class 钉住 Loader，Loader 被线程/缓存/SPI 钉住；MAT 引用链定位 |
 | 动态类三源 | Groovy 脚本、CGLIB 代理、反射 accessor 膨胀 |
-| 排查三板斧 | -Xlog:class+load / jcmd GC.class_stats(需 UnlockDiagnosticVMOptions) / MAT Duplicate Classes；按加载器看 jcmd VM.classloader_stats |
+| 排查三板斧 | -Xlog:class+load(启动时开+轮转) / jcmd GC.class_stats(默认 FGC 慎用;JDK8 才需 UnlockDiagnosticVMOptions) / MAT Duplicate Classes；按加载器看 jcmd VM.classloader_stats |
 
 ---
 

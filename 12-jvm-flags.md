@@ -55,28 +55,31 @@
 
 ---
 
-### 12.3 容器环境推荐基线（可直接抄）
+### 12.3 容器环境推荐基线（示例模板，数值须按压测水位推导）
 
 ```bash
+# ⚠️ 数值均为示例:任意封顶会人为制造 OOM,须按压测水位+余量推导;全部需重启生效
+# 版本门槛:MaxRAMPercentage JDK10 引入/回移 8u191,更早写此参数启动失败
 # ===== 内存 =====
 -XX:MaxRAMPercentage=75.0
--XX:InitialRAMPercentage=75.0
--XX:MaxMetaspaceSize=256m
--XX:MaxDirectMemorySize=512m
+# MinRAMPercentage 默认 50:小容器实际生效的可能是它,须一并核对;
+# InitialRAMPercentage 与 Max 同设 75 会把初始堆钉死 limit 的 75%、启动即大堆 commit,不要无脑同设
+-XX:MaxMetaspaceSize=256m        # 示例值
+-XX:MaxDirectMemorySize=512m     # 示例值
 -Xss512k
 # ===== GC(G1 默认即可满足大多数场景) =====
 -XX:+UseG1GC
 -XX:MaxGCPauseMillis=100            # 低延迟诉求再调,否则保持默认200
-# ===== 排障(平时常开,开销极低) =====
+# ===== 排障(平时常开;NMT 开销为经验值约 5%~10% 量级、summary 档较低,需压测;NMT 只能启动时开启) =====
 -Xlog:gc*:file=/var/log/gc-%t.log:time,uptime,tags:filecount=5,filesize=50m
 -XX:+HeapDumpOnOutOfMemoryError
 -XX:HeapDumpPath=/data/dump/
 -XX:NativeMemoryTracking=summary
 # ===== OOM 后自动重启配合(K8s) =====
--XX:+ExitOnOutOfMemoryError          # OOM 即退出让编排系统重建,避免僵尸状态
+-XX:+ExitOnOutOfMemoryError          # OOM 即退出让编排系统重建(对 Java 层 OOME 是否触发须实测,见 03 章)
 ```
 
-物理机大堆低延迟场景替换项：ZGC（JDK15+/推荐 17+）：`-XX:+UseZGC -XX:MaxRAMPercentage=75`，JDK21 用分代 ZGC（23 起为默认形态）。吞吐优先批处理：`-XX:+UseParallelGC`。
+物理机大堆低延迟场景替换项：ZGC（JDK15+/推荐 17+）：`-XX:+UseZGC -XX:MaxRAMPercentage=75`；**JDK21 用分代须 `-XX:+UseZGC -XX:+ZGenerational`**（只写 UseZGC 在 21 上仍是非分代），JDK23 起分代默认、JDK24 移除非分代。Shenandoah 分代（JDK25 转正、默认仍单代）：`-XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational`。吞吐优先批处理：`-XX:+UseParallelGC`。
 
 ---
 
@@ -86,9 +89,9 @@
 |------|-----------|
 | `-XX:+DisableExplicitGC` | 让 DirectBuffer 分配失败的 System.gc() 兜底失效 → 堆外 OOM。用 `ExplicitGCInvokesConcurrent` 替代 |
 | `-Xmn` / `-XX:NewRatio` 配 G1 | 显式新生代会禁用 G1 自适应暂停目标，等于自废武功 |
-| `-XX:-UseCompressedOops`(64位) | 白白多耗内存，除非堆 >32G 且特殊调试 |
-| PermGen/CMS 系参数在新 JDK | MaxPermSize 在 8 报警告、14 起 CMS 移除(JEP363) 直接拒绝启动 |
-| `-XX:+AggressiveOpts` | 已废弃(JDK11+)，行为不可控 |
+| `-XX:-UseCompressedOops`(64位) | 白白多耗内存；堆 >32G 时压缩指针自动失效、无需手动关 |
+| PermGen/CMS 系参数在新 JDK | 分开看：MaxPermSize 在 JDK8 是 obsolete 警告忽略、后续多为忽略；真正拒绝启动的是 CMS 移除（JDK14，JEP 363）后的 `-XX:+UseConcMarkSweepGC` 等 CMS 参数 |
+| `-XX:+AggressiveOpts` | JDK11 起废弃、后续 obsolete/移除，不要以为新 JDK 还能写；行为不可控 |
 | 盲调 `-XX:MaxTenuringThreshold` | 对象晋升年龄机制复杂，乱调制造提前晋升或复制浪费 |
 | `System.gc()` 调用点 | 不是参数但同罪：RMI/堆外分配外的显式调用应代码审查消灭 |
 
@@ -135,15 +138,15 @@
 
 **Q3：为什么 JDK9 之后老的 GC 日志参数会启动失败？（追问：怎么平滑迁移？）**
 
-答：JEP 158 引入统一 JVM 日志框架 -Xlog，JDK11 前后旧的 PrintGC* 系列被彻底移除（不是 deprecated），Unrecognized VM option 直接拒绝启动——这也是很多老应用升 11 的第一道坎。追问：迁移映射表：PrintGCDetails→-Xlog:gc*、PrintGCDateStamps→time 标签、PrintSafepointStatistics→-Xlog:safepoint、-verbose:class→-Xlog:class+load；先在测试环境用新参数跑压测比对输出完整性，再用启动脚本按 JDK 版本分支切换。
+答：JEP 158 引入统一 JVM 日志框架 -Xlog，旧 PrintGC* 系列要分三类（见 §12.2 表）：PrintGCDateStamps/UseGCLogFileRotation 等在 JDK9（JEP 271）已 removed、写了 Unrecognized VM option 直接拒绝启动；PrintGCDetails/-Xloggc 至今只是 deprecated+自动翻译为 -Xlog、仍能启动。追问：迁移映射表：PrintGCDetails→-Xlog:gc*、PrintGCDateStamps→time 标签、PrintSafepointStatistics→-Xlog:safepoint、-verbose:class→-Xlog:class+load；先在测试环境用新参数跑压测比对输出完整性，再用启动脚本按 JDK 版本分支切换。
 
 **Q4：如何评估一次 GC 参数调整是否有效？（追问：线上灰度怎么做？）**
 
-答：定义指标先行：YGC/FGC 频率、P99/P999 停顿、吞吐比、分配速率、晋升速率。改前采基线 ≥1 周，改后同周期对比，用统计口径（分位数）而不是平均值。关注副作用：暂停目标过激进会牺牲吞吐，Region 调大会增加单次回收工作量。追问：灰度三板斧：①单实例金丝雀观察一周指标无回归；②按机房/集群逐步放量；③保留一键回滚配置（参数放配置中心热更，如 G1HeapRegionSize 等支持运行期调整的参数用 jcmd 管理）。
+答：定义指标先行：YGC/FGC 频率、P99/P999 停顿、吞吐比、分配速率、晋升速率。改前采基线 ≥1 周，改后同周期对比，用统计口径（分位数）而不是平均值。关注副作用：暂停目标过激进会牺牲吞吐，Region 调大会增加单次回收工作量。追问：灰度三板斧：①单实例金丝雀观察一周指标无回归；②按机房/集群逐步放量；③保留一键回滚配置。注意绝大多数 GC 参数（MaxGCPauseMillis、G1HeapRegionSize、MetaspaceSize、-Xss 等）需重启生效，G1HeapRegionSize 不是 manageable flag、`VM.set_flag` 改不了，不要误以为灰度已生效；仅少数 manageable flag 可运行期调整。
 
 **Q5：容器里 JVM 显示的可用处理器数量和实际不符，会有什么后果？（追问：哪些行为受它影响？）**
 
-答：availableProcessors() 决定了大量运行时决策：GC 并行线程数、JIT 编译线程数、ForkJoinPool.commonPool 并行度、Tomcat 默认线程公式等。老 JDK(≤8u190 不感知 CPU 配额，8u191+/10 起才感知) 在 64 核宿主机上这些全部按 64 配置，而容器 limit 可能只有 2 核——线程过多加剧 throttling，上下文切换暴涨。追问：修复路径：升级到感知版本；应急 -XX:ActiveProcessorCount 手动指定；验证 `jcmd PID VM.system_properties` 或打印 Runtime.availableProcessors() 确认与 quota 一致。
+答：availableProcessors() 决定了大量运行时决策：GC 并行线程数、JIT 编译线程数、ForkJoinPool.commonPool 并行度等（Tomcat maxThreads 默认 200 与核数无关，不要套「线程公式」）。老 JDK(≤8u190 不感知 CPU 配额，8u191+/10 起才感知) 在 64 核宿主机上这些全部按 64 配置，而容器 limit 可能只有 2 核——线程过多加剧 throttling，上下文切换暴涨。追问：修复路径：升级到感知版本；应急 -XX:ActiveProcessorCount 手动指定；验证靠打印 `Runtime.availableProcessors()` 确认与 quota 一致（`VM.system_properties` 不显示该值）。
 
 ---
 

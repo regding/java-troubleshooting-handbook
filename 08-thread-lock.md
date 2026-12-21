@@ -38,12 +38,12 @@ flowchart TD
 | 状态表现 | BLOCKED（等 monitor entry） | WAITING（park，dump 里显示 `parking to wait for <AQS>`） |
 | 高级能力 | 无 | 可中断、超时 `tryLock`、公平锁、多 Condition |
 | 性能 | JDK6 后锁升级优化，差距极小 | 复杂场景略优且可控 |
-| 死锁检测 | jstack 自动识别 | jstack 通过 `locked ownable synchronizers` 同样能识别 |
+| 死锁检测 | jstack 自动识别 | `jstack -l` 输出 `Locked ownable synchronizers` 后同样能识别（不带 -l 看不到持有者） |
 | 选型建议 | 默认首选，简单够用 | 需要超时/中断/公平性时才用 |
 
-synchronized 的**锁升级路径**：无锁 → 偏向锁 → 轻量级锁（CAS 自旋）→ 重量级锁（OS mutex，线程真正阻塞）。注意：**偏向锁自 JDK 15 起默认禁用并废弃（JEP 374）**——维护成本高于收益，现代应用不要基于「偏向锁很快」做旧书知识答题。轻量级锁自旋失败前不会让线程休眠，这就是 `sy` 高时「锁自旋烧内核时间」的来源（呼应 07 章 §7.6）。
+synchronized 的**锁升级路径**：无锁 → 偏向锁 → 轻量级锁（CAS 自旋）→ 重量级锁（OS mutex，线程真正阻塞）。注意：**偏向锁自 JDK 15 起默认禁用并废弃（JEP 374）**——维护成本高于收益，现代应用不要基于「偏向锁很快」做旧书知识答题。轻量级锁自旋失败前不会让线程休眠，自旋烧的是用户态 `us`；`sy` 高来自重量级阻塞的 futex 挂起/唤醒与上下文切换（呼应 07 章 §7.6）。
 
-`Object.wait()` 与 `LockSupport.park()` 都会让出锁/等待唤醒，但 wait 必须持有 monitor 才能调用且释放锁，park 不需要任何前置条件（所以 AQS 能用它构建任意同步器）。
+`Object.wait()` 与 `LockSupport.park()` 都等待唤醒，但**只有 wait 释放锁**：wait 必须持有 monitor 才能调用且会释放该 monitor；**park 不释放任何已持有的 monitor/ReentrantLock**、也不需要前置条件（所以 AQS 能用它构建任意同步器）——持锁 park 是假死排查的关键区别。
 
 ---
 
@@ -72,7 +72,7 @@ Java stack information for the threads listed above:
 ...
 ```
 
-看到这段就不用再猜了：两把锁地址 + 两条线程名已经把环路写明白，对照业务代码改加锁顺序即可。**ReentrantLock 死锁同样能检出**：jstack 会列出各线程 `locked ownable synchronizers`（AQS 对象），据此还原环路。但注意 jstack 只能检测「卡住的互等」，**活锁、饥饿、无限重试检测不了**。
+看到这段就不用再猜了：两把锁地址 + 两条线程名已经把环路写明白，对照业务代码改加锁顺序即可。**ReentrantLock 死锁同样能检出**：`jstack -l`（或 `jcmd $PID Thread.print -l`）会列出各线程 `Locked ownable synchronizers`（AQS 对象），据此还原环路；不带 `-l` 时该段不输出、持有者不可见。只 grep BLOCKED 也会漏掉全部 AQS 竞争（其状态是 WAITING parking）。但注意 jstack 只能检测「卡住的互等」，**活锁、饥饿、无限重试检测不了**。
 
 **定位流程**：
 
@@ -96,7 +96,7 @@ flowchart TD
 | tryLock 超时 | `lock.tryLock(1, SECONDS)` 拿不到就释放已有锁并退避重试 | 无法理清锁序的遗留代码 |
 | 缩小锁范围 | 一个方法只拿一把锁，跨锁操作改为不可变数据传递 | 架构层面消灭「持锁再要锁」 |
 
-数据库层的死锁（MySQL `Deadlock found when trying to get lock`）是另一套机制（行锁 + innodb_wait/lock_timeout 自动回滚一方），定位靠 `SHOW ENGINE INNODB STATUS` 的 LATEST DETECTED DEADLOCK 段，思路同源：也是「事务内按固定顺序访问行」。两类死锁经常并发出现——应用锁内嵌数据库事务时尤其危险。
+数据库层的死锁（MySQL `Deadlock found when trying to get lock`）是另一套机制（行锁 + `innodb_deadlock_detect` 检测/回滚一方、等待超时由 `innodb_lock_wait_timeout` 控制），定位靠 `SHOW ENGINE INNODB STATUS` 的 LATEST DETECTED DEADLOCK 段，思路同源：也是「事务内按固定顺序访问行」。两类死锁经常并发出现——应用锁内嵌数据库事务时尤其危险。
 
 ---
 
@@ -130,7 +130,7 @@ flowchart TD
 2. 有界队列长度 ≈ 「可接受的秒级延迟 × 吞吐」，给监控留出告警窗口，而不是越大越好；
 3. 运行时可调：`setCorePoolSize`/`setMaximumPoolSize` 即时生效（配合配置中心做动态线程池，如美团 DynamicTp 思路）；
 4. 监控三指标必埋点：活跃线程数 `getActiveCount()`、队列深度 `getQueue().size()`、累计完成任务 `getCompletedTaskCount()`，Micrometer 有现成 `ExecutorServiceMetrics`；
-5. 快速现场工具：Arthas `thread --state BLOCKED`、`thread -b`（直接找出死锁元凶）、`thread -n 3`（最忙线程）。
+5. 快速现场工具：Arthas `thread --state BLOCKED`、`thread -b`（找阻塞其他线程的锁持有者，不等于死锁检测、无死锁也会给结果）、`thread -n 3`（最忙线程）。
 
 ---
 
@@ -140,12 +140,13 @@ flowchart TD
 
 ```bash
 # JVM 视角线程数
-jstack $PID | grep '^"' | wc -l
+jstack -l $PID | grep '^"' | wc -l
 # OS 视角原生线程数（两者应接近，差值大说明 dump 不完整）
 ls /proc/$PID/task | wc -l
 # 按线程名前缀统计分布——暴涨来源一眼可见
-jstack $PID | grep '^"' | sed 's/^"\(.*\)".*/\1/' \
-  | sed 's/[0-9]\+$//' | sort | uniq -c | sort -rn | head -20
+jstack -l $PID | grep '^"' | sed 's/^"\(.*\)".*/\1/' \
+  | sed -E 's/[0-9]+/-/g' | sort | uniq -c | sort -rn | head -20
+# 归一化全部数字段(pool-1-thread-2→pool---thread--);只剥尾部数字时中间的池编号会让归并失效
 ```
 
 **按分布对号入座**：
@@ -161,7 +162,7 @@ jstack $PID | grep '^"' | sed 's/^"\(.*\)".*/\1/' \
 **`unable to create new native thread` 的三道闸**（报错时逐道检查）：
 
 1. **JVM 层**：`-Xss` 线程栈预留——每个线程默认 1MB 栈，1000 线程 ≈ 1GB 非堆内存（总预留还要看「线程数×单栈」与元空间等叠加）。降 `-Xss256k~512k` 是治标扩容手段；
-2. **OS 层**：`ulimit -u`（max user processes）、`/etc/security/limits.conf`；容器里还要看 pids cgroup 上限（`cat /sys/fs/cgroup/pids/pids.max`）；
+2. **OS 层**：`ulimit -u`（max user processes）、`/etc/security/limits.conf`；容器里还要看 pids cgroup 上限（先 `cat /proc/$PID/cgroup` 定位路径再读该目录 `pids.max`；v2 为 `<cgroup路径>/pids.max`，v1 才是 `/sys/fs/cgroup/pids/pids.max`）；
 3. **物理层**：`vm.max_map_count`（每线程约占 2 个 memory map）与真实内存余量。
 
 > 关键认知：这个 OOM 与堆大小无关，**加 `-Xmx` 反而挤占 native 内存让它更容易触发**。正确方向是「查谁创建了不该有的线程」+ 必要时调小 `-Xss`/放宽 ulimit。
@@ -194,7 +195,7 @@ grep -B5 '<0x000000076ab62208>' jstack-*.txt | grep -E '^"|locked'
 | 读多写少还互斥 | 读写共用一把锁 | StampedLock / ReentrantReadWriteLock |
 | 计数器也上锁 | `synchronized` 统计计数 | AtomicLong / LongAdder（高并发写首选） |
 
-**原理补充**：为什么竞争会让 CPU 也异常——重量级 monitor 阻塞涉及线程挂起/唤醒（futex 陷入内核），轻量级阶段自旋烧 CPU，两种都推高上下文切换。所以「锁问题」可能以 CPU 问题（07 章 sy 高）或 RT 问题（本章）两种面孔出现，jstack 一抓便知。
+**原理补充**：为什么竞争会让 CPU 也异常——重量级 monitor 阻塞涉及线程挂起/唤醒（futex 陷入内核，推高 `sy` 与上下文切换），轻量级阶段自旋烧用户态 `us`。所以「锁问题」可能以 CPU 问题（us 或 sy 高，见 07 章）或 RT 问题（本章）两种面孔出现，jstack -l 一抓便知。
 
 ---
 
@@ -211,7 +212,7 @@ flowchart TD
     B -->|"wait() 条件永不满足"| E["生产消费失衡<br/>→队列满且无消费者"]
     B -->|"awaitTermination/join"| F["优雅停机卡住/子线程未结束"]
     B -->|"大量BLOCKED同一地址"| G["锁风暴→8.5节"]
-    B -->|"栈正常却都不动"| H["安全点长时间停顿<br/>→-XX:+PrintSafepointStatistics<br/>或JFR查看"]
+    B -->|"栈正常却都不动"| H["安全点长时间停顿<br/>→-Xlog:safepoint(JDK9+)<br/>或JFR查看"]
     B -->|"jstack本身都hang"| I["VM级挂死:safepoint/swap颠簸<br/>→06/10章,kill -3对比"]
 ```
 
@@ -246,7 +247,7 @@ flowchart TD
 
 **Q1：线上服务突然大面积接口超时，你怎么用线程 dump 定位？（追问：怎么判断是不是死锁？）**
 
-答：先保现场：连抓 3 次 jstack（间隔 5s）+ top -Hp + jstat 排除 GC。然后三步读 dump：①看文件尾部有没有 `Found one Java-level deadlock`，有则直接读环路修复；②统计线程状态分布，BLOCKED 集中在同一锁地址→锁竞争热点，WAITING 集中在连接池→资源耗尽；③看池 worker 线程栈顶：socketRead0=下游拖挂，业务方法=流量真涨了。追问：jstack 自动检测两类死锁——monitor（synchronized）与 ownable synchronizers（ReentrantLock/AQS）；但注意它检不出活锁、饥饿和数据库行锁死锁，后者要看 `SHOW ENGINE INNODB STATUS`。
+答：先保现场：连抓 3 次 `jstack -l`（间隔 5s）+ top -Hp + jstat 排除 GC。然后三步读 dump：①看文件尾部有没有 `Found one Java-level deadlock`，有则直接读环路修复；②统计线程状态分布，BLOCKED 集中在同一锁地址→锁竞争热点，WAITING 集中在连接池→资源耗尽；③看池 worker 线程栈顶：socketRead0=下游拖挂，业务方法=流量真涨了。追问：jstack 自动检测两类死锁——monitor（synchronized）与 ownable synchronizers（ReentrantLock/AQS）；但注意它检不出活锁、饥饿和数据库行锁死锁，后者要看 `SHOW ENGINE INNODB STATUS`。
 
 **Q2：ThreadPoolExecutor 的执行顺序是什么？为什么阿里规范禁止使用 Executors 创建线程池？（追问：corePoolSize=0 时任务一定进队列吗？）**
 
