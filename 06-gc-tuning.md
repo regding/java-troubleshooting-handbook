@@ -159,7 +159,7 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 |------|------|------|
 | MaxGCPauseMillis | 200ms | 停顿目标，过小适得其反 |
 | G1HeapRegionSize | 自动(~2048份取2^n) | 手动设需评估最大对象 |
-| InitiatingHeapOccupancyPercent | 45(初始值,JDK9+自适应) | 整堆占用阈值;固定须 -XX:-G1UseAdaptiveIHOP |
+| InitiatingHeapOccupancyPercent | 45(初始值,JDK9+自适应) | 老年代容量占用阈值(官方定义;JDK8 旧文档整堆口径勿混用);固定须 -XX:-G1UseAdaptiveIHOP |
 | G1NewSizePercent / G1MaxNewSizePercent | 5 / 60 | G1 新生代占比下限/上限(G1 不用 -Xmn) |
 | G1ReservePercent | 10 | 预留防 to-space exhausted |
 | ConcGCThreads | 自动 | 并发标记线程数 |
