@@ -10,7 +10,7 @@
 >
 > **📌 30 秒速览**
 > 1. 先止血再查根因：能重启的先重启/摘流量，保住现场（堆 dump + GC 日志 + 线程 dump）再动。
-> 2. 症状只有五大类：**内存类（OOM/上涨）、GC 类（停顿/频繁）、CPU 类、线程类（卡死/打满）、环境类（容器）**——先归类，再进章节。
+> 2. 症状分六大类：**内存类（OOM/上涨）、GC 类（停顿/频繁）、CPU 类、线程类（卡死/打满，含虚拟线程）、环境类（容器）、磁盘/fd 类**——先归类，再进章节。
 > 3. 80% 的突发问题用四条命令起步：`jcmd <pid> VM.uptime`（确认进程状态）→ `top -Hp`（CPU 归属）→ `jstat -gcutil`（GC 压力）→ `jstack`（线程现场）。
 > 4. 所有 dump/日志先落盘再分析：只有 `jmap -dump:live` 与 `jcmd GC.heap_dump`（默认）会先触发 Full GC，大堆慎用；不带 `:live` 的 `jmap -dump` 或 `jcmd GC.heap_dump -all` 不触发 FGC 但会包含垃圾对象，低开销采集优先 JFR。
 
@@ -30,14 +30,14 @@
 
 | # | 症状 | 高概率原因 | 第一反应命令 | 详见 |
 |---|------|-----------|-------------|------|
-| A1 | 报错 `OutOfMemoryError: Java heap space` | 大对象查询/无界缓存/泄漏 | `-XX:+HeapDumpOnOutOfMemoryError` 的 dump + MAT | [03 §3.1](03-oom-scenarios.md) |
-| A2 | 报错 `OutOfMemoryError: Metaspace` / `Metadata GC Threshold` | 动态类生成失控（Groovy/CGLIB/反射） | `jcmd GC.class_stats` / MAT 查 ClassLoader 数量 | [03 §3.2](03-oom-scenarios.md)、[09](09-classloading-metaspace.md) |
+| A1 | 报错 `OutOfMemoryError: Java heap space` | 大对象查询/无界缓存/泄漏 | `-XX:+HeapDumpOnOutOfMemoryError` 的 dump + MAT | [03 §3.2](03-oom-scenarios.md) |
+| A2 | 报错 `OutOfMemoryError: Metaspace` / `Metadata GC Threshold` | 动态类生成失控（Groovy/CGLIB/反射） | JDK 11+ `jcmd VM.metaspace`+`VM.classloader_stats` / MAT 查 ClassLoader 数量（`GC.class_stats` 仅 JDK 8–13，14 弃用、15 移除） | [03 §3.3](03-oom-scenarios.md)、[09](09-classloading-metaspace.md) |
 | A3 | 报错 `unable to create new native thread` | 线程数暴涨（递归创建/线程池误用） | `jstack` + `ls /proc/<pid>/task \| wc -l` | [03 §3.5](03-oom-scenarios.md)、[08 §8.4](08-thread-lock.md) |
 | A4 | 报错 `Direct buffer memory` | Netty/NIO 堆外泄漏或超限 | `pmap` 对比增长 + Netty 泄漏检测开关 | [03 §3.6](03-oom-scenarios.md)、[10 §10.2](10-offheap-container.md) |
 | A5 | 报错 `GC overhead limit exceeded` | 堆快满且 GC 空转（98% 时间回收<2%） | 按 A1 处理（本质是堆 OOM 前兆） | [03 §3.7](03-oom-scenarios.md) |
 | A6 | 内存缓慢上涨、重启后复发，暂未 OOM | 缓存无淘汰策略 / 泄漏 / 元空间涨 | 隔天对比两份 dump（MAT 对比直方图） | [04](04-memory-leak.md) |
 | A7 | RSS 远大于 Xmx（容器里被 kill） | 堆外+元空间+线程栈超出容器 limit | `NMT summary` + 容器 memory limit 核对 | [10 §10.2-10.3](10-offheap-container.md) |
-| A8 | 进程突然消失、退出码 137 | K8s/Linux OOM Killer 杀进程 | `dmesg \| grep -i oom` + 容器 events | [10 §10.3](10-offheap-container.md) |
+| A8 | 进程突然消失、退出码 137 | 只说明死于 SIGKILL：OOMKilled/人工 kill -9/探针杀均可 | 先查 `kubectl describe pod`/events 与 cgroup v2 `memory.events` 的 `oom_kill`（`dmesg` 仅宿主机辅助，容器内通常无权限） | [10 §10.3](10-offheap-container.md) |
 
 ### B. GC 类
 
@@ -70,6 +70,8 @@
 | D4 | 大量线程 BLOCKED on 同一把锁 | 慢 SQL/慢下游持锁时间长 | dump 统计 blocked 目标锁地址 | [08 §8.5](08-thread-lock.md)、[11 §11.3](11-production-cases.md) |
 | D5 | 线程数持续上涨到几千 | 未复用的线程池 / Timer 滥用 / 库 bug | `jstack` 看线程名分布统计 | [08 §8.4](08-thread-lock.md) |
 | D6 | 部分 RT 长尾、其他正常 | 个别线程卡在 IO/锁（如连接池耗尽） | 抓 dump 找 WAITING on 连接池 acquire | [08 §8.6](08-thread-lock.md)、[11 §11.10](11-production-cases.md) |
+| D7 | 用了虚拟线程，jstack 线程很少但请求全卡 | 请求在虚拟线程里、传统 dump 看不见；或 pinning 占满 carrier | `jcmd Thread.dump_to_file -format=json` 双份抓现场（JDK 21+） | [14 §14.3/§14.4](14-virtual-threads.md) |
+| D8 | CPU 不高、吞吐塌陷（虚拟线程服务） | carrier 被 pin/CPU 型任务占满，或全 park 在连接池 acquire | JSON dump 按栈顶聚合 + JFR `jdk.VirtualThreadPinned` | [14 §14.6/§14.7](14-virtual-threads.md) |
 
 ### E. 类加载与环境类
 
@@ -80,9 +82,17 @@
 | E3 | 热更新/脚本引擎跑久了元空间涨 | ClassLoader 泄漏 | MAT 查重复类与 ClassLoader 实例 | [09 §9.3](09-classloading-metaspace.md)、[11 §11.5](11-production-cases.md) |
 | E4 | 容器里堆设成物理机一半仍被杀 | JVM 没感知容器 limit / 堆外超限 | 确认 JDK 版本 ≥8u191 且配 MaxRAMPercentage | [10 §10.3](10-offheap-container.md) |
 
+### F. 磁盘与文件描述符类
+
+| # | 症状 | 高概率原因 | 第一反应命令 | 详见 |
+|---|------|-----------|-------------|------|
+| F1 | load 高、CPU 不高、`wa` 高 | 磁盘 IO 等待（D 状态计入 load） | `iostat -xz 1` 看 await/%util（丢弃首行） | [15 §15.1/§15.2](15-disk-io-fd.md) |
+| F2 | 磁盘打满 / `No space left on device` | 日志/dump 无轮转、deleted 未关文件、inode 耗尽 | `df -h`+`df -i` → `du -xhd1` 下钻 → `lsof +L1` | [15 §15.3](15-disk-io-fd.md) |
+| F3 | 报错 `Too many open files` | fd 泄漏（连接/文件未关）或上限太低 | `ls /proc/<pid>/fd \| wc -l` 对照 `/proc/<pid>/limits` 并按类型聚合 | [15 §15.4](15-disk-io-fd.md) |
+
 ---
 
-## 五大症状决策流程图
+## 五张症状决策流程图
 
 ### 内存上涨 / OOM 怎么查
 
@@ -127,7 +137,7 @@ flowchart TD
     Q2 -->|"有"| H4["锁/线程池/下游→08章"]
     Q2 -->|"没有"| Q3{"swap/磁盘IO/网络"}
     Q3 -->|"swap in高"| H5["内存超卖→关swap或降堆"]
-    Q3 -->|"IO await高"| H6["存储层排查"]
+    Q3 -->|"IO await高"| H6["磁盘IO排查→15章"]
 ```
 
 ### 进程假死/无响应怎么查
@@ -165,9 +175,9 @@ flowchart TD
 # ⚠️ 前置:与目标进程同用户(attach 权限);先 df -h 确认落盘空间(堆 dump 可达数十 GB);
 #    容器内 /tmp 可能是小 tmpfs 且重启即失,优先挂持久卷;dump 含敏感数据,传输/留存走合规通道
 INCIDENT_DIR=/tmp/incident-$(date +%m%d%H%M); mkdir -p "$INCIDENT_DIR"; cd "$INCIDENT_DIR" || exit 1
-df -h . 
+df -h . > df.txt
 # ① 进程基本盘（秒级）
-jcmd $PID VM.uptime; jcmd $PID VM.flags > vmflags.txt
+jcmd $PID VM.uptime > uptime.txt; jcmd $PID VM.flags > vmflags.txt
 jcmd $PID GC.heap_info > heapinfo.txt
 # ② 线程现场优先(无损、秒级,连抓 3 次)——先于长采样,避免现场演化丢失
 for i in 1 2 3; do jstack -l $PID > thread-dump-$i.txt; sleep 5; done
@@ -192,7 +202,9 @@ top -b -H -d 1 -n 2 -p $PID > top-hp.txt
 | 考点 | 一句话要点 |
 |------|-----------|
 | 止血优先 | 先摘流量/重启保 SLA，但必须先留现场（dump+日志+jstack） |
-| 五大症状分类 | 内存/GC/CPU/线程/环境，先归类再进章节，不要上来就猜 |
+| 六大症状分类 | 内存/GC/CPU/线程（含虚拟线程）/环境/磁盘fd，先归类再进章节，不要上来就猜 |
+| 虚拟线程现场 | jstack 看不见 parked 虚拟线程；dump_to_file JSON + Thread.print -l 双份抓（14 章） |
+| 磁盘/fd 现场 | wa 高看 iostat await；打满查 deleted 文件；fd 泄漏先计数聚合（15 章） |
 | 四条起步命令 | `jcmd VM.uptime`、`top -Hp`、`jstat -gcutil`、`jstack` |
 | dump 触发 FGC | live dump 会 Full GC，大堆在线慎取，靠 OOM 自动 dump 兜底 |
 | OOM 报错即路由 | heap→03/metaspace→03+09/thread→03+08/direct→03+10 |

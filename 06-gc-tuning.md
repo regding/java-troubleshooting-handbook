@@ -206,7 +206,7 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 > 本节只给答题骨架，细节见正文对应节。
 
 - **Q1 YGC 每分钟 30 次怎么优化？** 先算分配速率分清流量增长还是异常热点，热点用 JFR/火焰图锁定，再校准 Eden（§6.2）。追问加大新生代 YGC 变慢：扫描/卡表与 Survivor 复制成本上升，目标是「频率×单次成本」最小。
-- **Q2 FGC 频繁但无泄漏大户？** 逐一排除元空间触顶、System.gc()、提前晋升、容量不足、humongous/碎片（§6.3）。追问 DisableExplicitGC 风险：断 DirectByteBuffer 的 System.gc() 兜底，权威讲解见 10 §10.2/12 §12.4。
+- **Q2 FGC 频繁但无泄漏大户？** 逐一排除元空间触顶、System.gc()、提前晋升、容量不足、humongous/碎片（§6.3）。追问 DisableExplicitGC 风险：断 DirectByteBuffer 的 System.gc() 兜底，权威讲解见 10 §10.5。
 - **Q3 G1 to-space exhausted 怎么处理？** 疏散预留耗尽升级 FGC；治 humongous、并发标记滞后、上调 G1ReservePercent（默认 10%）（§6.5）。追问：ReservePercent 是疏散应急缓冲，扩大它以常态可用堆变小为代价。
 - **Q4 停顿是 GC 还是别的卡顿？** 对齐慢请求、GC 停顿、STW 总时长三时间轴，解释不了的长尾查安全点/偏向锁撤销/反优化（§6.4）。追问：`-Xlog:safepoint` + JFR `jdk.SafepointBegin/Wait`，cause 在 `-Xlog:gc` 行括号里。
 - **Q5 新服务 GC 基线与指标？** Xms=Xmx、G1+MaxGCPauseMillis=200、GC 日志轮转、OOM dump、容器基线见 12 章；指标看停顿分位数/YGC 间隔/晋升速率/FGC 归因（§6.1、§6.7）。追问升级 JDK 信号：需新特性、已知 GC bug 修复在新版、同硬件基准显著更高，升级前压测停顿分布。

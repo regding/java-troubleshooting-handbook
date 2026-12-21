@@ -2,8 +2,8 @@
 """重新生成「Java生产问题排查手册-完整版.md」。
 
 用法：在任意位置运行 python3 tools/merge.py（ROOT 相对脚本自身定位）
-- 头部 = README.md（去掉徽章行与「贡献指南/许可证」两节，保留维护约定）；
-- 正文 = 00~13 章按编号顺序拼接，去掉章首/章尾导航行，章间插入分隔线；
+- 头部 = README.md（去掉徽章行与「贡献指南」一节；保留勘误/更新日志/许可证节，合并版须含 CC BY 4.0 署名与许可链接）；
+- 正文 = 00~12、14、15 章按阅读顺序拼接，13 附录置于最后，去掉章首/章尾导航行，章间插入分隔线；
 - 幂等：重复运行输出一致。
 """
 import os
@@ -17,7 +17,8 @@ NAV = re.compile(r"^\[.*?\]\([^)]*\.md\)(\s*·\s*\[.*?\]\([^)]*\.md\))+\s*$")
 
 def chapter_files():
     files = [n for n in os.listdir(ROOT) if re.match(r"^\d{2}-.+\.md$", n)]
-    return sorted(files)
+    # 阅读顺序:00-12 正文 -> 14/15 追加章 -> 13 附录最后(编号不重排)
+    return sorted(files, key=lambda n: (n.startswith("13-"), n))
 
 
 def readme_head():
@@ -27,9 +28,9 @@ def readme_head():
         if line.startswith(("[![License", "[![JDK", "[![Platform")):
             continue
         out.append(line)
-    # 贡献指南/许可证两节不并入合并版（合并版面向连续阅读，维护约定保留）
+    # 仅贡献指南一节不并入合并版；许可证节必须保留(CC BY 4.0 署名要求)
     text = "\n".join(out)
-    m = re.search(r"^## 贡献指南\s*$.*?(?=^## 维护约定\s*$)", text, re.M | re.S)
+    m = re.search(r"^## 贡献指南\s*$.*?(?=^## )", text, re.M | re.S)
     if m:
         text = text[: m.start()] + text[m.end():]
     return text.strip() + "\n"

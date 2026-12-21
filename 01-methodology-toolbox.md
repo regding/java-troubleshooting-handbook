@@ -81,11 +81,13 @@ jcmd $PID GC.heap_dump /path/a.hprof # 堆 dump（同上，触发 FGC）
 jcmd $PID VM.native_memory summary   # NMT 内存分类（需启动加 -XX:NativeMemoryTracking=summary）
 
 # —— 线程 ——
-jcmd $PID Thread.print -l            # 线程 dump（同 jstack -l,含 ownable synchronizers）
-jcmd $PID Thread.print -l            # 带 Locks 信息（java.util.concurrent 锁属主）
+jcmd $PID Thread.print -l            # 线程 dump（同 jstack -l,含 ownable synchronizers 与 j.u.c 锁属主）
 
 # —— 类与编译 ——
-jcmd $PID GC.class_stats             # 类元数据统计（⚠️ 默认请求 Full GC,慎用;JDK8 需启动加 -XX:+UnlockDiagnosticVMOptions,JDK9+ 已移除该限制）
+jcmd $PID VM.metaspace               # 元空间 committed/used 绝对值（JDK 11+;JDK8 回退 jstat -gc 看 MC/MU）
+jcmd $PID VM.classloader_stats       # 各 ClassLoader 类数/元空间占用（11+ 主用）
+# GC.class_stats 仅 JDK 8-13 可用（14 弃用、15 移除,JDK-8235334/8232759;JDK8 需启动加
+# -XX:+UnlockDiagnosticVMOptions,⚠️ 默认请求 Full GC 慎用）——11+ 不要再写进排查流程
 jcmd $PID Compiler.CodeHeap_Analytics  # JIT code heap 分析(JDK11+;编译次数统计用 jstat -compiler)
 jcmd $PID Compiler.codecache         # code cache 使用情况
 
@@ -118,7 +120,7 @@ jstat -gccapacity $PID         # 各代容量演进
 读数要点：
 - **O 列高位 + FGC 次数持续增长且 O 不降** = 泄漏特征，转 04 章。
 - **E 列锯齿陡峭** = 分配速率高，算一下：`(两次采样Eden差值)/时间 = 分配速率 MB/s`，转 06 章。
-- **M 列 >90% 且 FGC 后不回落** = 元空间触顶，转 09 章。
+- **M 列持续攀升且 FGC 后 committed 不回落** = 元空间膨胀（M 列是 used/committed，单看百分比不作触顶判据，11+ 用 VM.metaspace 看绝对值），转 09 章。
 - YGCT/YGC 得到平均单次 YGC 耗时，>50ms 就值得关注停顿预算。
 
 ---
@@ -245,8 +247,8 @@ asprof start $PID && sleep 30 && asprof stop -f /tmp/cpu.html $PID
 【现场三件套】jstack -l PID > t.txt; jcmd PID GC.heap_info; cp gc.log 备份
 【死锁】jstack -l PID | grep -A 5 'deadlock'
 【线程数】ls /proc/PID/task | wc -l （含native）; jstack 里 '^"' | wc -l
-【元空间】jcmd $PID VM.metaspace 看 committed/used 绝对值(jstat M 列是 used/committed,上限无限时长期 90%+ 是常态,不能作逼近溢出判据)
-【容器137】dmesg -T | grep -i 'killed process' ; kubectl describe pod → Last State
+【元空间】JDK11+ jcmd $PID VM.metaspace 看 committed/used 绝对值（JDK8 回退 jstat -gc 的 MC/MU;jstat -gcutil M 列是 used/committed,上限无限时长期 90%+ 是常态,不能作逼近溢出判据）
+【容器137】先查 kubectl describe pod/events 与 memory.events 的 oom_kill 区分 OOMKilled/人工 kill/探针杀;dmesg 仅宿主机辅助
 ```
 
 ---
@@ -274,7 +276,7 @@ asprof start $PID && sleep 30 && asprof stop -f /tmp/cpu.html $PID
 - **Q4 生产能开 JFR 吗？** 能，default 档常驻、profile 档开销约 1% 按需叠加（§1.5）。追问：profile 采样更密（方法采样约 10ms→1ms）、事件更多。
 - **Q5 Arthas watch 与 trace 区别？** watch 看单方法入参/返回值（数据面），trace 看调用链耗时（性能面）（§1.6）。追问：watch 对每次匹配求值、可能拷贝大对象，高 QPS 必须加条件（如 `#cost>200`）并低峰操作。
 - **Q6 MAT 支配树 vs 直方图？** 直方图按浅堆聚合，支配树 retained size 才是「删掉它能释放多少」，泄漏分析以 retained 为准（§1.7、04 §4.4）。
-- **Q7 止血与根因冲突？** 止血优先但留最小证据集（jstack+GC 日志+dump 配置）；例：疑似泄漏时摘一台小流量实例专做 dump、其余调大堆顶过大促，事后再分析。禁止无证据重启循环掩盖问题。
+- **Q7 止血与根因冲突？** 止血优先但留最小证据集（jstack+GC 日志+dump 配置）；例：疑似泄漏时摘一台小流量实例专做 dump、其余调大堆顶过大促，事后再分析。空间换时间的临时参数（如调大堆/上限）允许上线，但必须标注回滚时间点与责任人，到期未根治就回滚或升级处置，不能让临时参数沉淀成永久配置。禁止无证据重启循环掩盖问题。
 
 ---
 ## 考点速查表

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""本库质检：内链/锚点、合并版同步、版本抽查词。
+"""本库质检：内链/锚点、外链语法/括号平衡、合并版同步、版本抽查词。
 
 用法：python3 tools/qa_check.py（ROOT 相对脚本自身定位）
 退出码 0 = 全部通过；1 = 有失败项（逐条打印）。
@@ -40,6 +40,20 @@ def check_links():
     for f, text in texts.items():
         # 去掉代码块，避免示例里的链接误报
         body = re.sub(r"```.*?```", "", text, flags=re.S)
+        # 外链语法/括号平衡：畸形嵌套链接如 [x](https://[y](https://y)) 必须检出
+        for line in body.splitlines():
+            if "](https://[" in line or "](http://[" in line:
+                failures.append(f"畸形嵌套链接 {f}: {line.strip()[:120]}")
+            for dest in re.findall(r"\]\(([^)]*)\)", line):
+                if "[" in dest or "]" in dest:
+                    failures.append(f"链接目标含方括号(疑似嵌套) {f}: {dest[:120]}")
+                elif dest.startswith(("http://", "https://")) and not re.match(
+                    r"^https?://[^\s()\[\]]+$", dest
+                ):
+                    failures.append(f"外链语法异常 {f}: {dest[:120]}")
+            # 行内链接括号平衡：]( 出现次数应与行内闭合 ) 的链接数一致(粗检嵌套)
+            if line.count("](") > len(re.findall(r"\]\([^)]*\)", line)):
+                failures.append(f"链接括号不平衡 {f}: {line.strip()[:120]}")
         for target in re.findall(r"\]\(([^)\s]+)\)", body):
             if target.startswith(("http://", "https://", "mailto:")):
                 continue

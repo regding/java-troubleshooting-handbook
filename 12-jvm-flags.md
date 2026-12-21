@@ -1,5 +1,5 @@
 
-[⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](13-appendix-references.md)
+[⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](14-virtual-threads.md)
 # 12 · JVM 参数速查：常用参数、版本变化与危险黑名单
 
 > 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
@@ -42,7 +42,7 @@
 |------|------|-------|
 | GC 详情 | PrintGCDetails | -Xlog:gc* |
 | 时间戳 | PrintGCDateStamps | :time 标签 |
-| 安全点 | PrintSafepointStatistics | -Xlog:safepoint |
+| 安全点 | PrintSafepointStatistics（JDK11 废弃、后续移除，照抄进新 JDK 启动参数可能起不来） | -Xlog:safepoint |
 | 类加载 | -verbose:class | -Xlog:class+load |
 
 > 面试常考：为什么老参数在 JDK11 报 `Unrecognized VM option`？JEP 158/JEP 271 重构了日志体系，但旧 Print* 开关要分三类看，不能一刀切：
@@ -133,9 +133,9 @@
 > 本节只给答题骨架，细节见正文对应节。
 
 - **Q1 生产配哪些 JVM 参数？** 内存/GC/排障三层，每参有监控依据（§12.1、§12.3）。追问只留三个：HeapDumpOnOutOfMemoryError、GC 日志、MaxMetaspaceSize 封顶——保命优先于提速。
-- **Q2 DisableExplicitGC 惹什么祸？** 断 DirectByteBuffer 的 System.gc() 兜底致堆外 OOM，权威讲解见 10 §10.2；替代 ExplicitGCInvokesConcurrent 并审查无意义 System.gc()。
+- **Q2 DisableExplicitGC 惹什么祸？** 断 DirectByteBuffer 的 System.gc() 兜底致堆外 OOM，权威讲解见 10 §10.5；替代 ExplicitGCInvokesConcurrent 并审查无意义 System.gc()。
 - **Q3 JDK9 后老 GC 日志参数为何启动失败？** removed 类（PrintGCDateStamps 等，JDK9/JEP 271）直接拒绝启动，deprecated 类（PrintGCDetails/-Xloggc）自动翻译仍能启动（§12.2）。追问迁移映射见 §12.2 表，测试环境比对后按版本分支切换。
-- **Q4 GC 调参有效性怎么评估？** 指标先行、改前基线 ≥1 周、分位数对比、看副作用（指标口径见 06 §6.1）。追问灰度：金丝雀→逐步放量→一键回滚；多数 GC 参数需重启，G1HeapRegionSize 非 manageable flag 改不了。
+- **Q4 GC 调参有效性怎么评估？** 指标先行、改前基线 ≥1 周、分位数对比、看副作用（指标口径见 06 §6.2/§6.7）。追问灰度：金丝雀→逐步放量→一键回滚；多数 GC 参数需重启，G1HeapRegionSize 非 manageable flag 改不了。
 - **Q5 availableProcessors 与实际不符后果？** GC/JIT 线程数、commonPool 并行度全按宿主机核数配置，加剧 throttling（§12.3、10 §10.4）；Tomcat maxThreads 默认 200 与核数无关。追问修复：升级感知版本（8u191+/10+）、应急 ActiveProcessorCount、打印 availableProcessors() 验证。
 
 ---
@@ -161,4 +161,4 @@
 
 ---
 
-[⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](13-appendix-references.md)
+[⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](14-virtual-threads.md)

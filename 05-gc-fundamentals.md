@@ -80,7 +80,7 @@ sequenceDiagram
     Note over GC,T2: 全体等待B=长STW前奏<br/>表现为"无GC却卡顿"
 ```
 
-排查线索：日志出现 `Reaching safepoint` 耗时高（`-Xlog:safepoint`），但真正 GC 操作很短——就是有线程迟迟到不了安全点。JDK10 后引入循环分层数（loop strip mining）缓解计数循环问题。
+排查线索：日志出现 `Reaching safepoint` 耗时高（JDK9+ `-Xlog:safepoint`；JDK8 的 `-XX:+PrintSafepointStatistics` 在 JDK11 废弃、后续移除，不要带进新 JDK 启动参数），但真正 GC 操作很短——就是有线程迟迟到不了安全点。JDK10 后引入循环分层数（loop strip mining）缓解计数循环问题。
 
 **安全区域**是安全点的扩展：线程处于 Sleep/Blocked 时无法主动跑到安全点，用安全区域（一段引用关系不变的代码区间）登记后即可安心睡，醒来时检查是否度过了发起阶段。
 

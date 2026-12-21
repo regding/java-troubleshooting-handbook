@@ -80,7 +80,7 @@
 **来源**：Kubernetes 社区与各大厂容器化迁移复盘综合
 
 - **症状**：JVM 从物理机迁入 K8s 后每天被杀数次；应用日志干净没有任何 OOM 记录；`kubectl describe pod` 显示 `Last State: OOMKilled, Exit Code: 137`。
-- **排查**：dmesg 确认 oom-killer 出手 → RSS 峰值 ≈ limit；账本核算：Xmx=limit×90%（照搬物理机习惯），加上元空间 200M + 栈 300M + CodeCache 240M + DirectBuffer，堆外直接溢出 → 且基础镜像是 JDK 8u111（≤8u121 完全不感知 cgroup，GC 线程按宿主机核数开满，堆外又没封顶，两项叠加）。
+- **排查**：先查 `kubectl describe pod`/events（Reason: OOMKilled）与 cgroup v2 `memory.events` 的 `oom_kill` 计数确认是 OOMKilled 而非人工 kill/探针杀（`dmesg` 仅宿主机辅助，容器内通常无权限）→ RSS 峰值 ≈ limit；账本核算：Xmx=limit×90%（照搬物理机习惯），加上元空间 200M + 栈 300M + CodeCache 240M + DirectBuffer，堆外直接溢出 → 且基础镜像是 JDK 8u111（≤8u121 完全不感知 cgroup，GC 线程按宿主机核数开满，堆外又没封顶，两项叠加）。
 - **根因**：双重问题——Xmx 占比过大挤掉堆外 + 老 JDK 感知错误核数导致线程/GC 过度配置。
 - **修复**：升级 8u191+；`-XX:MaxRAMPercentage=75 -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=512m`；limit 调整为峰值 RSS×1.25；working set 80% 告警。
 - **复盘要点**：容器化不是「打包成镜像」就完了——**内存预算表必须重做，JDK 版本是第一检查项**。
@@ -92,7 +92,7 @@
 **来源**：Netty 官方 leak detection 文档场景 + HeapDump 社区网关案例综合
 
 - **症状**：API 网关运行 3~5 天后突发 `OutOfMemoryError: Direct buffer memory`；重启恢复，周期复发；RSS 缓慢爬升。
-- **排查**：NMT Internal 持续上涨（Netty 池化分配走 Unsafe.allocateMemory、会被 NMT 记账）→ Arthas `ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'` 主动取值确认水位斜率 → 在灰度实例开 `-Dio.netty.leakDetection.level=paranoid`（全量追踪、需重启）后日志出现 LEAK 记录，RECENT 堆栈指向自定义 Handler：解析失败分支 return 时没有 release。
+- **排查**：NMT Other（JDK11+；JDK8 为 Internal）持续上涨（Netty 池化分配走 Unsafe.allocateMemory、会被 NMT 记账，分类版本差见 10 §10.2）→ Arthas `ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'` 主动取值确认水位斜率 → 在灰度实例开 `-Dio.netty.leakDetection.level=paranoid`（全量追踪、需重启）后日志出现 LEAK 记录，RECENT 堆栈指向自定义 Handler：解析失败分支 return 时没有 release。
 - **根因**：异常路径漏释放。正常请求都走 TailContext 自动释放，只有特定畸形报文触发 early-return 分支——低频路径的泄漏最难在测试期暴露。
 - **修复**：该分支 finally 里 ReferenceCountUtil.release(msg)；CI 增加 Netty 泄漏检测回归用例（paranoid 模式跑压测）。
 - **复盘要点**：引用计数的铁律是**所有路径都要 release，包括异常路径**。leak detection 平时就开 simple 档，别等出事才想起来。
@@ -177,7 +177,7 @@
 
 ## 本章出处
 
-- 来源口径见章首与 [13 章附录 §13.6](13-appendix-references.md)：仅案例 1 有具体文章出处，其余为公开社区案例综合，数字为示意值
+- 来源口径见章首与 [13 章附录 §13.6](13-appendix-references.md#136-案例与资料来源索引)：仅案例 1 有具体文章出处，其余为公开社区案例综合，数字为示意值
 - 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---

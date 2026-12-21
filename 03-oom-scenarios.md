@@ -27,7 +27,7 @@ flowchart TD
     R -->|"mmap failed / native 申请失败"| H8["§3.9 native层"]
     H1 --> DUMP["分析dump(MAT)→04章方法"]
     H2 --> DUMP
-    H3 --> CLS["GC.class_stats+MAT重复类→09章"]
+    H3 --> CLS["VM.metaspace/classloader_stats(11+)+MAT重复类→09章"]
     H5 --> THR["线程数统计→08章"]
     H6 --> OFFH["NMT+pmap→10章"]
 ```
@@ -41,7 +41,7 @@ flowchart TD
 -XX:+CrashOnOutOfMemoryError           # 更激进:留 core + hs_err 再退出(与 Exit 二选一)
 ```
 
-> ⚠️ **边界与二次故障**：① `ExitOnOutOfMemoryError` 对 Java 层抛出的 OOME（如 Direct buffer memory）是否触发取决于抛出路径，不要假设容器一定靠它重建，须实测并配合探针/编排策略；② `CrashOnOutOfMemoryError` 的 core 仅在 `ulimit -c` 允许时产生，且 core 可达数十 GB；③ HeapDumpOnOOM 本身有停顿、可能打满磁盘造成二次故障，dump 含敏感数据须落持久卷并走合规传输/留存；④ 需要自定义钩子时另有 `-XX:OnOutOfMemoryError=<cmd>`（高危可执行命令，命令内容须严格审计）。
+> ⚠️ **边界与二次故障**：① `ExitOnOutOfMemoryError` 在 JDK 21 上**不覆盖** `Direct buffer memory` 与 `unable to create new native thread` 两类 OOME（JDK-8257790），这两类不会触发退出，不要假设容器一定靠它重建，须配合探针/编排策略；其他 Java 层 OOME 是否触发亦取决于抛出路径，须实测；② `CrashOnOutOfMemoryError` 的 core 仅在 `ulimit -c` 允许时产生，且 core 可达数十 GB；③ HeapDumpOnOOM 本身有停顿、可能打满磁盘造成二次故障，dump 含敏感数据须落持久卷并走合规传输/留存；④ 需要自定义钩子时另有 `-XX:OnOutOfMemoryError=<cmd>`（高危可执行命令，命令内容须严格审计）。
 
 ---
 
@@ -101,14 +101,14 @@ jcmd $PID GC.class_histogram             # live版,触发FGC,更准
 **定位命令**：
 
 ```bash
-jcmd $PID VM.metaspace              # committed/used 绝对值(判据看这个,不看 jstat M 列百分比)
-jstat -gcutil $PID                  # M 列仅作趋势参考(used/committed)
-# ⚠️ GC.class_stats 默认请求 Full GC,大堆慎用、切勿定时轮询;JDK8 需启动加
-#    -XX:+UnlockDiagnosticVMOptions,JDK9+ 已移除该限制
-jcmd $PID GC.class_stats | head -50   # 看类数量与元数据分布(单次执行)
+jcmd $PID VM.metaspace              # JDK11+:committed/used 绝对值(判据看这个,不看 jstat M 列百分比)
+jcmd $PID VM.classloader_stats      # JDK11+ 主用:各 ClassLoader 类数/元空间占用
+jstat -gc $PID                      # JDK8 回退:看 MC/MU 绝对值;-gcutil 的 M 列仅作趋势参考(used/committed)
+# ⚠️ GC.class_stats 仅 JDK 8-13 可用(14 弃用、15 移除,JDK-8235334/8232759),默认请求 Full GC,
+#    大堆慎用、切勿定时轮询;JDK8 需启动加 -XX:+UnlockDiagnosticVMOptions。11+ 用上面两条+MAT
 jcmd $PID GC.class_histogram -all | head   # 实例级直方图(-all 不触发 FGC,含垃圾)
 # 关键证据:类的数量是否持续增长——用 VM.metaspace/类计数低频采样,不要 watch class_stats(每分钟一次 FGC)
-for i in 1 2 3; do jcmd $PID VM.metaspace | head -5; sleep 60; done
+for i in 1 2 3; do jcmd $PID VM.metaspace | head -5; sleep 60; done  # JDK11+;JDK8 改 jstat -gc $PID 看 MC/MU
 ```
 
 MAT 验证：打开 dump → Histogram → 按 ClassLoader 分组 → 发现成百上千个 `groovy.lang.GroovyClassLoader` / `Enhancer...ByCGLIB` 实例即为实锤。
@@ -187,7 +187,7 @@ flowchart TD
     S["Direct buffer memory"] --> Q1{"用的什么库"}
     Q1 -->|"Netty"| N1["泄漏检测 simple/advanced 看 LEAK 块<br/>PARANOID 全量追踪仅测试/灰度(需重启生效)"]
     Q1 -->|"自写NIO"| N2["审计Buffer释放路径:<br/>clear()只重置position/limit,不释放native内存"]
-    Q1 -->|"不确定"| N3["pmap -x PID观察anon块增长<br/>NMT Internal分类对比"]
+    Q1 -->|"不确定"| N3["pmap -x PID观察anon块增长<br/>NMT Other(11+)/Internal(8)对比"]
     N1 --> Q2{"真泄漏还是配额小"}
     Q2 -->|"LEAK日志"| F1["按报告里的access record<br/>找未release的ByteBuf→修复"]
     Q2 -->|"无LEAK,水位合理"| F2["上调MaxDirectMemorySize<br/>或降低单buffer大小"]
@@ -251,7 +251,7 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 > 本节只给答题骨架，细节见正文对应节。
 
 - **Q1 七种 OOM 哪些调堆有用？** 先读后缀定器官：heap/GC overhead 调堆或可缓解容量型；Metaspace/CCS、thread、direct、array size 调堆无用（§3.1 分流表）。mmap failed 与 signal 类不是 OOM 后缀（§3.9）。
-- **Q2 HeapDumpOnOutOfMemoryError 为何有时拿不到？** native 路径 OOM、磁盘/路径不可写、连环 OOM 被抢先 kill（§3.2）。追问：容器选 ExitOnOutOfMemoryError（退出码 3 干净退出、可与 dump 组合），Crash 产 core+hs_err 只适合疑难 native 证据。
+- **Q2 HeapDumpOnOutOfMemoryError 为何有时拿不到？** native 路径 OOM、磁盘/路径不可写、连环 OOM 被抢先 kill（§3.1）。追问：容器选 ExitOnOutOfMemoryError（退出码 3 干净退出、可与 dump 组合），Crash 产 core+hs_err 只适合疑难 native 证据。
 - **Q3 Groovy 上线一周 Metaspace 报警？** jstat M 趋势→MAT/类统计看 GroovyClassLoader 与 Script 类数→脚本哈希缓存、Loader 用完关闭、MaxMetaspaceSize 封顶（§3.3、09 §9.3）。追问：每次编译生成新类挂新 Loader，Loader 不可达才整体回收。
 - **Q4 unable to create new native thread 时堆很充足为何？** 线程耗 OS 资源（栈映射+task_struct），限于 ulimit/cgroup pids/pid_max，与堆无关（§3.5）。追问：Xss 调小容纳更多线程但更易 StackOverflow，先治理线程数再缩栈并压测。
 - **Q5 Netty Direct buffer 报错却无 LEAK 日志？** SIMPLE 只抽样约 1%、检测在 GC 回收时才报、或只是瞬时峰值超限（§3.6、10 §10.5）。追问：临时升 advanced/paranoid（灰度）+ Arthas 查 usedDirectMemory 水位斜率；突刺型调上限+写入背压。
@@ -276,7 +276,7 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 ## 本章出处
 
 - Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
-- [JEP 416](https://openjdk.org/jeps/416)（reimplement reflection，DirectBuffer 相关背景）
+- [JEP 416](https://openjdk.org/jeps/416)（Reimplement Core Reflection with Method Handles，JDK 18：反射重写，支撑 §3.3 反射膨胀条目）
 - OpenJDK Bug Database（bugs.openjdk.org）中正文引用的 JDK- 编号条目
 - 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 

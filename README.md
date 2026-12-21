@@ -47,7 +47,7 @@ flowchart LR
 | 模式 | 场景 | 怎么用 |
 |------|------|--------|
 | **应急快查** | 线上正在出问题 | 直接打开 [00-快速索引](00-quick-index.md)，按症状找行 → 跳转对应章节「定位手段」 |
-| **系统学习** | 平时提升 / 面试准备 | 按 [学习路线图](#学习路线图) 从 01 顺序读到 12，每章做一遍速查表 |
+| **系统学习** | 平时提升 / 面试准备 | 按 [学习路线图](#学习路线图) 从 01 顺序读到 12，再读追加章 14/15，附录 13 最后，每章做一遍速查表 |
 | **查漏补缺** | 只想补某个专题 | 目录表直达对应章节，先读「📌 30 秒速览」再决定是否细读 |
 
 ---
@@ -60,7 +60,7 @@ flowchart LR
 | [01-排查方法论与工具箱](01-methodology-toolbox.md) | 排查四步法、止血优先原则、jcmd/jstat/jmap/jstack/JFR、Arthas、MAT、async-profiler 工具矩阵 | 工具选型 |
 | [02-JVM运行时内存区域](02-memory-regions.md) | 堆/栈/元空间/代码缓存/直接内存布局，对象分配路径，内存水位怎么看 | 内存模型 |
 | [03-OOM场景全景](03-oom-scenarios.md) | 7 种 OOM 的报错原文、根因分类、定位命令、解决方案对照 | heap space/metaspace/thread/direct buffer |
-| [04-内存泄漏](04-memory-leak.md) | 泄漏 vs 正常缓存、经典泄漏模式 Top10、MAT 支配树实操、泄漏判定标准 | MAT/dominator tree |
+| [04-内存泄漏](04-memory-leak.md) | 泄漏 vs 正常缓存、经典泄漏模式（十类，非排名）、MAT 支配树实操、泄漏判定标准 | MAT/dominator tree |
 | [05-GC基础与收集器演进](05-gc-fundamentals.md) | 分代假说、三色标记、安全点、CMS→G1→ZGC/Shenandoah 演进与选型 | 三色标记/写屏障 |
 | [06-GC问题定位与调优](06-gc-tuning.md) | YGC 频繁/FGC 频繁/长停顿三大问题的定位流程、G1/ZGC 调优参数实战、GC 日志解读 | GC日志/停顿毛刺 |
 | [07-CPU飙高](07-cpu-hot.md) | us/sy/wa 区分、top -Hp+printf 十六进制转换法、火焰图、正则回溯等高频根因 | top/arthas profiler |
@@ -69,7 +69,11 @@ flowchart LR
 | [10-堆外内存与容器环境](10-offheap-container.md) | DirectBuffer/Netty 堆外泄漏定位、K8s 内存 limit 与 OOMKilled(137)、CPU throttling、容器感知参数 | Netty/OOMKilled/throttle |
 | [11-生产案例集](11-production-cases.md) | 10 个典型故障场景：症状→排查过程→根因→修复，含复盘要点 | 典型场景 |
 | [12-JVM参数速查](12-jvm-flags.md) | 常用/易错参数表、容器推荐基线、各 JDK 版本默认值变化、危险参数黑名单 | 参数基线 |
-| [13-附录·资料与版本事实](13-appendix-references.md) | JDK 版本时间线、GC 演进大事记（联网核实）、参考资料索引 | 版本事实 |
+| [14-虚拟线程排查](14-virtual-threads.md) | 追加章：jstack 看不见虚拟线程、dump_to_file JSON、pinning（JEP 491 分界）、carrier 饥饿、连接池配合 | 虚拟线程/pinning |
+| [15-磁盘IO与文件描述符](15-disk-io-fd.md) | 追加章：iostat 判读、磁盘打满与 deleted 文件、Too many open files、日志/dump 治理 | iostat/fd/打满 |
+| [13-附录·资料与版本事实](13-appendix-references.md) | JDK 版本时间线、GC 演进大事记、flag/诊断命令沿革、参考资料索引（逐条标核实状态，未核实条目单列） | 版本事实 |
+
+> **追加章与阅读顺序**：14/15 为 P3 追加章，编号接在附录之后以免重排既有编号；阅读顺序为 00–12 → 14 → 15 → 13 附录（合并版亦按此顺序，附录置于最后）。
 
 > 合并版单文件：[Java生产问题排查手册-完整版.md](Java生产问题排查手册-完整版.md)（全部章节按序合并，适合本地 Typora/VS Code 阅读）。
 
@@ -103,6 +107,8 @@ flowchart TD
     end
 ```
 
+追加章 14（虚拟线程）/15（磁盘IO与fd）在第五阶段后、附录 13 前读；已上 JDK 21+ 虚拟线程或常遇磁盘/fd 事故的团队可提前到第三阶段后。
+
 **最小应急技能集**（如果只学一天）：`01 章`的四步法 + `00 章`快速索引 + `07 章`的 top -Hp 法 + `08 章`的 jstack 死锁分析 —— 覆盖约 70% 的线上突发场景。
 
 ---
@@ -111,24 +117,26 @@ flowchart TD
 
 | 文件 | 行数 | 状态 |
 |------|------|------|
-| README.md | 177 | ✅ 完成|
-| 00-quick-index.md | 214 | ✅ 完成（含 5 张决策流程图）|
-| 01-methodology-toolbox.md | 308 | ✅ 完成|
+| README.md | 185 | ✅ 完成|
+| 00-quick-index.md | 226 | ✅ 完成（含 5 张决策流程图）|
+| 01-methodology-toolbox.md | 310 | ✅ 完成|
 | 02-memory-regions.md | 227 | ✅ 完成|
 | 03-oom-scenarios.md | 286 | ✅ 完成|
-| 04-memory-leak.md | 172 | ✅ 完成|
+| 04-memory-leak.md | 174 | ✅ 完成|
 | 05-gc-fundamentals.md | 220 | ✅ 完成|
 | 06-gc-tuning.md | 242 | ✅ 完成|
-| 07-cpu-hot.md | 190 | ✅ 完成|
-| 08-thread-lock.md | 289 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
-| 09-classloading-metaspace.md | 193 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
-| 10-offheap-container.md | 239 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
+| 07-cpu-hot.md | 191 | ✅ 完成|
+| 08-thread-lock.md | 295 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
+| 09-classloading-metaspace.md | 195 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
+| 10-offheap-container.md | 241 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
 | 11-production-cases.md | 186 | ✅ 完成（10 个典型故障场景+方法论）|
 | 12-jvm-flags.md | 165 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
-| 13-appendix-references.md | 98 | ✅ 完成（联网核实版本事实+来源索引）|
-| 合并版完整文件 | 3144 | ✅ 已生成|
+| 14-virtual-threads.md | 258 | ✅ 完成（P3 追加章：虚拟线程/pinning）|
+| 15-disk-io-fd.md | 248 | ✅ 完成（P3 追加章：磁盘IO/fd）|
+| 13-appendix-references.md | 109 | ✅ 完成（版本事实+来源索引，逐条标核实状态）|
+| 合并版完整文件 | 3706 | ✅ 已生成|
 
-全库章节合计 **3,029 行**（14 章，README 177 行，合并版 3144 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+全库章节合计 **3,573 行**（16 章，README 185 行，合并版 3706 行）、**39 张 mermaid 图**（章节 37 张 + README 2 张），全部章节按统一结构交付。
 
 ---
 
