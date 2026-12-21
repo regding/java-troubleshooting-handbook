@@ -1,5 +1,5 @@
 
-[⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](13-appendix-references.md)
+[⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](14-virtual-threads.md)
 # 12 · JVM 参数速查：常用参数、版本变化与危险黑名单
 
 > 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
@@ -161,4 +161,4 @@
 
 ---
 
-[⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](13-appendix-references.md)
+[⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](14-virtual-threads.md)

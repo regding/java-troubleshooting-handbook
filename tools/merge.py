@@ -3,7 +3,7 @@
 
 用法：在任意位置运行 python3 tools/merge.py（ROOT 相对脚本自身定位）
 - 头部 = README.md（去掉徽章行与「贡献指南/许可证」两节，保留维护约定）；
-- 正文 = 00~13 章按编号顺序拼接，去掉章首/章尾导航行，章间插入分隔线；
+- 正文 = 00~12、14、15 章按阅读顺序拼接，13 附录置于最后，去掉章首/章尾导航行，章间插入分隔线；
 - 幂等：重复运行输出一致。
 """
 import os
@@ -17,7 +17,8 @@ NAV = re.compile(r"^\[.*?\]\([^)]*\.md\)(\s*·\s*\[.*?\]\([^)]*\.md\))+\s*$")
 
 def chapter_files():
     files = [n for n in os.listdir(ROOT) if re.match(r"^\d{2}-.+\.md$", n)]
-    return sorted(files)
+    # 阅读顺序:00-12 正文 -> 14/15 追加章 -> 13 附录最后(编号不重排)
+    return sorted(files, key=lambda n: (n.startswith("13-"), n))
 
 
 def readme_head():

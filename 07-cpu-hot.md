@@ -133,6 +133,7 @@ perf top -p $PID         # 内核符号占比(需权限)
 Java 侧常见根因：
 - **大量线程阻塞唤醒**：连接池/锁竞争激烈，park/unpark 频繁——表现为 cs 数十万/秒，jstack 见大量 WAITING/BLOCKED（转 08 章）；
 - **io 密集小包读写**：未用缓冲流，每字节一次 syscall；
+- **`wa`（iowait）高而 us/sy 不高**：不是 CPU 问题，是磁盘 IO 等待——load 含 D 状态线程会虚高。转 [15 章 · 磁盘 IO 与文件描述符](15-disk-io-fd.md) 用 `iostat -xz 1` 看 await/%util 定性（丢弃首行），不要在本章路径里加线程/加核。
 - **Netty/NIO epoll 空转 bug**：老版本 JDK 的 epoll 空轮询问题（select 一直立即返回），特征是单核 100% 且栈顶在 epoll 等待帧（JDK8 为 `sun.nio.ch.EPollArrayWrapper.epollWait`，新版为 `sun.nio.ch.EPoll.wait`；不存在 `EPollArrayWait` 这个类，照抄 grep 搜不到）——升级 JDK，并靠 Netty 的 Selector 自动重建止血（见 Q4）。
 
 ---

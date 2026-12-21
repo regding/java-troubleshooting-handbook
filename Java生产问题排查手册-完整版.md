@@ -44,7 +44,7 @@ flowchart LR
 | 模式 | 场景 | 怎么用 |
 |------|------|--------|
 | **应急快查** | 线上正在出问题 | 直接打开 [00-快速索引](00-quick-index.md)，按症状找行 → 跳转对应章节「定位手段」 |
-| **系统学习** | 平时提升 / 面试准备 | 按 [学习路线图](#学习路线图) 从 01 顺序读到 12，每章做一遍速查表 |
+| **系统学习** | 平时提升 / 面试准备 | 按 [学习路线图](#学习路线图) 从 01 顺序读到 12，再读追加章 14/15，附录 13 最后，每章做一遍速查表 |
 | **查漏补缺** | 只想补某个专题 | 目录表直达对应章节，先读「📌 30 秒速览」再决定是否细读 |
 
 ---
@@ -66,7 +66,11 @@ flowchart LR
 | [10-堆外内存与容器环境](10-offheap-container.md) | DirectBuffer/Netty 堆外泄漏定位、K8s 内存 limit 与 OOMKilled(137)、CPU throttling、容器感知参数 | Netty/OOMKilled/throttle |
 | [11-生产案例集](11-production-cases.md) | 10 个典型故障场景：症状→排查过程→根因→修复，含复盘要点 | 典型场景 |
 | [12-JVM参数速查](12-jvm-flags.md) | 常用/易错参数表、容器推荐基线、各 JDK 版本默认值变化、危险参数黑名单 | 参数基线 |
+| [14-虚拟线程排查](14-virtual-threads.md) | 追加章：jstack 看不见虚拟线程、dump_to_file JSON、pinning（JEP 491 分界）、carrier 饥饿、连接池配合 | 虚拟线程/pinning |
+| [15-磁盘IO与文件描述符](15-disk-io-fd.md) | 追加章：iostat 判读、磁盘打满与 deleted 文件、Too many open files、日志/dump 治理 | iostat/fd/打满 |
 | [13-附录·资料与版本事实](13-appendix-references.md) | JDK 版本时间线、GC 演进大事记（联网核实）、参考资料索引 | 版本事实 |
+
+> **追加章与阅读顺序**：14/15 为 P3 追加章，编号接在附录之后以免重排既有编号；阅读顺序为 00–12 → 14 → 15 → 13 附录（合并版亦按此顺序，附录置于最后）。
 
 > 合并版单文件：[Java生产问题排查手册-完整版.md](Java生产问题排查手册-完整版.md)（全部章节按序合并，适合本地 Typora/VS Code 阅读）。
 
@@ -100,6 +104,8 @@ flowchart TD
     end
 ```
 
+追加章 14（虚拟线程）/15（磁盘IO与fd）在第五阶段后、附录 13 前读；已上 JDK 21+ 虚拟线程或常遇磁盘/fd 事故的团队可提前到第三阶段后。
+
 **最小应急技能集**（如果只学一天）：`01 章`的四步法 + `00 章`快速索引 + `07 章`的 top -Hp 法 + `08 章`的 jstack 死锁分析 —— 覆盖约 70% 的线上突发场景。
 
 ---
@@ -108,24 +114,26 @@ flowchart TD
 
 | 文件 | 行数 | 状态 |
 |------|------|------|
-| README.md | 177 | ✅ 完成|
-| 00-quick-index.md | 214 | ✅ 完成（含 5 张决策流程图）|
+| README.md | 185 | ✅ 完成|
+| 00-quick-index.md | 226 | ✅ 完成（含 5 张决策流程图）|
 | 01-methodology-toolbox.md | 308 | ✅ 完成|
 | 02-memory-regions.md | 227 | ✅ 完成|
 | 03-oom-scenarios.md | 286 | ✅ 完成|
 | 04-memory-leak.md | 172 | ✅ 完成|
 | 05-gc-fundamentals.md | 220 | ✅ 完成|
 | 06-gc-tuning.md | 242 | ✅ 完成|
-| 07-cpu-hot.md | 190 | ✅ 完成|
-| 08-thread-lock.md | 289 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
+| 07-cpu-hot.md | 191 | ✅ 完成|
+| 08-thread-lock.md | 295 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
 | 09-classloading-metaspace.md | 193 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
 | 10-offheap-container.md | 239 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
 | 11-production-cases.md | 186 | ✅ 完成（10 个典型故障场景+方法论）|
 | 12-jvm-flags.md | 165 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
+| 14-virtual-threads.md | 258 | ✅ 完成（P3 追加章：虚拟线程/pinning）|
+| 15-disk-io-fd.md | 248 | ✅ 完成（P3 追加章：磁盘IO/fd）|
 | 13-appendix-references.md | 98 | ✅ 完成（联网核实版本事实+来源索引）|
-| 合并版完整文件 | 3144 | ✅ 已生成|
+| 合并版完整文件 | 3673 | ✅ 已生成|
 
-全库章节合计 **3,029 行**（14 章，README 177 行，合并版 3144 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+全库章节合计 **3,554 行**（16 章，README 185 行，合并版 3673 行）、**39 张 mermaid 图**（章节 37 张 + README 2 张），全部章节按统一结构交付。
 
 ---
 
@@ -153,7 +161,7 @@ flowchart TD
 >
 > **📌 30 秒速览**
 > 1. 先止血再查根因：能重启的先重启/摘流量，保住现场（堆 dump + GC 日志 + 线程 dump）再动。
-> 2. 症状只有五大类：**内存类（OOM/上涨）、GC 类（停顿/频繁）、CPU 类、线程类（卡死/打满）、环境类（容器）**——先归类，再进章节。
+> 2. 症状分六大类：**内存类（OOM/上涨）、GC 类（停顿/频繁）、CPU 类、线程类（卡死/打满，含虚拟线程）、环境类（容器）、磁盘/fd 类**——先归类，再进章节。
 > 3. 80% 的突发问题用四条命令起步：`jcmd <pid> VM.uptime`（确认进程状态）→ `top -Hp`（CPU 归属）→ `jstat -gcutil`（GC 压力）→ `jstack`（线程现场）。
 > 4. 所有 dump/日志先落盘再分析：只有 `jmap -dump:live` 与 `jcmd GC.heap_dump`（默认）会先触发 Full GC，大堆慎用；不带 `:live` 的 `jmap -dump` 或 `jcmd GC.heap_dump -all` 不触发 FGC 但会包含垃圾对象，低开销采集优先 JFR。
 
@@ -213,6 +221,8 @@ flowchart TD
 | D4 | 大量线程 BLOCKED on 同一把锁 | 慢 SQL/慢下游持锁时间长 | dump 统计 blocked 目标锁地址 | [08 §8.5](08-thread-lock.md)、[11 §11.3](11-production-cases.md) |
 | D5 | 线程数持续上涨到几千 | 未复用的线程池 / Timer 滥用 / 库 bug | `jstack` 看线程名分布统计 | [08 §8.4](08-thread-lock.md) |
 | D6 | 部分 RT 长尾、其他正常 | 个别线程卡在 IO/锁（如连接池耗尽） | 抓 dump 找 WAITING on 连接池 acquire | [08 §8.6](08-thread-lock.md)、[11 §11.10](11-production-cases.md) |
+| D7 | 用了虚拟线程，jstack 线程很少但请求全卡 | 请求在虚拟线程里、传统 dump 看不见；或 pinning 占满 carrier | `jcmd Thread.dump_to_file -format=json` 双份抓现场（JDK 21+） | [14 §14.3/§14.4](14-virtual-threads.md) |
+| D8 | CPU 不高、吞吐塌陷（虚拟线程服务） | carrier 被 pin/CPU 型任务占满，或全 park 在连接池 acquire | JSON dump 按栈顶聚合 + JFR `jdk.VirtualThreadPinned` | [14 §14.6/§14.7](14-virtual-threads.md) |
 
 ### E. 类加载与环境类
 
@@ -222,6 +232,14 @@ flowchart TD
 | E2 | `ClassNotFoundException` | 依赖缺失 / 类加载器隔离（Tomcat/JarHell） | `-verbose:class` 或 `-Xlog:class+load` | [09 §9.4](09-classloading-metaspace.md) |
 | E3 | 热更新/脚本引擎跑久了元空间涨 | ClassLoader 泄漏 | MAT 查重复类与 ClassLoader 实例 | [09 §9.3](09-classloading-metaspace.md)、[11 §11.5](11-production-cases.md) |
 | E4 | 容器里堆设成物理机一半仍被杀 | JVM 没感知容器 limit / 堆外超限 | 确认 JDK 版本 ≥8u191 且配 MaxRAMPercentage | [10 §10.3](10-offheap-container.md) |
+
+### F. 磁盘与文件描述符类
+
+| # | 症状 | 高概率原因 | 第一反应命令 | 详见 |
+|---|------|-----------|-------------|------|
+| F1 | load 高、CPU 不高、`wa` 高 | 磁盘 IO 等待（D 状态计入 load） | `iostat -xz 1` 看 await/%util（丢弃首行） | [15 §15.1/§15.2](15-disk-io-fd.md) |
+| F2 | 磁盘打满 / `No space left on device` | 日志/dump 无轮转、deleted 未关文件、inode 耗尽 | `df -h`+`df -i` → `du -xhd1` 下钻 → `lsof +L1` | [15 §15.3](15-disk-io-fd.md) |
+| F3 | 报错 `Too many open files` | fd 泄漏（连接/文件未关）或上限太低 | `ls /proc/<pid>/fd \| wc -l` 对照 `/proc/<pid>/limits` 并按类型聚合 | [15 §15.4](15-disk-io-fd.md) |
 
 ---
 
@@ -270,7 +288,7 @@ flowchart TD
     Q2 -->|"有"| H4["锁/线程池/下游→08章"]
     Q2 -->|"没有"| Q3{"swap/磁盘IO/网络"}
     Q3 -->|"swap in高"| H5["内存超卖→关swap或降堆"]
-    Q3 -->|"IO await高"| H6["存储层排查"]
+    Q3 -->|"IO await高"| H6["磁盘IO排查→15章"]
 ```
 
 ### 进程假死/无响应怎么查
@@ -335,7 +353,9 @@ top -b -H -d 1 -n 2 -p $PID > top-hp.txt
 | 考点 | 一句话要点 |
 |------|-----------|
 | 止血优先 | 先摘流量/重启保 SLA，但必须先留现场（dump+日志+jstack） |
-| 五大症状分类 | 内存/GC/CPU/线程/环境，先归类再进章节，不要上来就猜 |
+| 六大症状分类 | 内存/GC/CPU/线程（含虚拟线程）/环境/磁盘fd，先归类再进章节，不要上来就猜 |
+| 虚拟线程现场 | jstack 看不见 parked 虚拟线程；dump_to_file JSON + Thread.print -l 双份抓（14 章） |
+| 磁盘/fd 现场 | wa 高看 iostat await；打满查 deleted 文件；fd 泄漏先计数聚合（15 章） |
 | 四条起步命令 | `jcmd VM.uptime`、`top -Hp`、`jstat -gcutil`、`jstack` |
 | dump 触发 FGC | live dump 会 Full GC，大堆在线慎取，靠 OOM 自动 dump 兜底 |
 | OOM 报错即路由 | heap→03/metaspace→03+09/thread→03+08/direct→03+10 |
@@ -1931,6 +1951,7 @@ perf top -p $PID         # 内核符号占比(需权限)
 Java 侧常见根因：
 - **大量线程阻塞唤醒**：连接池/锁竞争激烈，park/unpark 频繁——表现为 cs 数十万/秒，jstack 见大量 WAITING/BLOCKED（转 08 章）；
 - **io 密集小包读写**：未用缓冲流，每字节一次 syscall；
+- **`wa`（iowait）高而 us/sy 不高**：不是 CPU 问题，是磁盘 IO 等待——load 含 D 状态线程会虚高。转 [15 章 · 磁盘 IO 与文件描述符](15-disk-io-fd.md) 用 `iostat -xz 1` 看 await/%util 定性（丢弃首行），不要在本章路径里加线程/加核。
 - **Netty/NIO epoll 空转 bug**：老版本 JDK 的 epoll 空轮询问题（select 一直立即返回），特征是单核 100% 且栈顶在 epoll 等待帧（JDK8 为 `sun.nio.ch.EPollArrayWrapper.epollWait`，新版为 `sun.nio.ch.EPoll.wait`；不存在 `EPollArrayWait` 这个类，照抄 grep 搜不到）——升级 JDK，并靠 Netty 的 Selector 自动重建止血（见 Q4）。
 
 ---
@@ -2213,6 +2234,12 @@ flowchart TD
 5. **Class 初始化死锁**：静态初始化块互相引用形成类加载层面的死锁，jstack 显示两线程 BLOCKED 在 `<clinit>`（`class init` 状态标记）。少见但极隐蔽，解法同样是打破循环引用。
 
 **止血通用套路**：摘流量 → 抓现场（黄金五分钟清单，00 章）→ 重启恢复。根治必须回到「为什么所有线程能被同时挂住」——答案几乎总是「缺超时或缺隔离」。
+
+---
+
+### 8.7 虚拟线程不在本章视野内（JDK 21+）
+
+本章全部手段（jstack 三连拍、`Thread.print -l`、线程名统计）只覆盖**平台线程**。服务若已启用虚拟线程（JDK 21+），parked 的虚拟线程不在传统 dump 里：jstack 线程很少不代表没请求在跑，carrier 栈顶也不能当请求栈读。虚拟线程的现场抓取（`Thread.dump_to_file -format=json`）、pinning 与 carrier 饥饿、连接池配合，见 [14 章 · 虚拟线程排查](14-virtual-threads.md)；假死时双份抓现场（本章传统 dump + 14 章 JSON dump）再处置。
 
 ---
 
@@ -3043,6 +3070,508 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 - Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
 - [JEP 158](https://openjdk.org/jeps/158)、[JEP 248](https://openjdk.org/jeps/248)、[JEP 271](https://openjdk.org/jeps/271)、[JEP 291](https://openjdk.org/jeps/291)、[JEP 298](https://openjdk.org/jeps/298)、[JEP 333](https://openjdk.org/jeps/333)、[JEP 363](https://openjdk.org/jeps/363)、[JEP 374](https://openjdk.org/jeps/374)、[JEP 377](https://openjdk.org/jeps/377)、[JEP 439](https://openjdk.org/jeps/439)、[JEP 474](https://openjdk.org/jeps/474)、[JEP 521](https://openjdk.org/jeps/521)、[JEP 523](https://openjdk.org/jeps/523)、[JEP 535](https://openjdk.org/jeps/535)
 - 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
+---
+
+---
+
+# 14 · 虚拟线程排查：看不见的线程与 pinning
+
+> 主讲版本：JDK 21/25（虚拟线程 JEP 444 于 JDK 21 转正；JDK 8/11/17 无虚拟线程，本章不适用。pinning 行为在 JDK 24 有分界，见 §14.3）；核实日期：2026-12-21
+>
+> 本章为 P3 追加章：编号接在附录 13 之后，但阅读顺序在附录之前（00–12 → 14 → 15 → 13 附录）。
+
+> **📌 30 秒速览**
+> 1. **jstack / `jcmd Thread.print` 只列平台线程**：未挂载（parked）的虚拟线程不在里面。服务用了虚拟线程还只看 jstack，等于对绝大多数请求线程盲视——这是本章第一坑。
+> 2. 看虚拟线程用 **`jcmd $PID Thread.dump_to_file -format=json <文件>`**（JDK 21+）：按创建它的 executor/scope 分组列出全部虚拟线程。⚠️ JDK 21–24 的该 dump 不含锁/monitor 归属，查死锁仍要同时抓 `Thread.print -l`；JDK 25 起 dump 补了锁信息。
+> 3. **pinning（钉住）**：虚拟线程阻塞却不能从 carrier（载体平台线程）上卸载，carrier 被白占。JDK 21–23 在 `synchronized` 内阻塞会 pin；**JEP 491 在 JDK 24 修复**，24+ 只剩 native 帧等少数场景。
+> 4. pinning 检测靠 **JFR 事件 `jdk.VirtualThreadPinned`**（JDK 21+，默认启用、阈值 20ms）；`-Djdk.tracePinnedThreads` 只在 JDK 21–23 有效，JDK 24 已移除，写进新版启动脚本是死配置。
+> 5. 虚拟线程把瓶颈从「线程数」转移到**下游资源**：连接池、限流、文件描述符（15 章）。线程不要钱之后，无界并发会把连接池和下游先打爆。
+> 6. 假死排查顺序不变（止血→抓现场→分流），但现场要**双份抓**：传统 dump 看 carrier 与锁，JSON dump 看虚拟线程全貌。
+
+---
+
+### 14.1 背景原理：carrier、挂载与卸载
+
+虚拟线程是 JDK 调度的轻量线程（JEP 444，JDK 21 转正），不是 OS 线程。它的栈帧在堆上以 continuation 形式保存；真正执行时**挂载（mount）**到一个平台线程上，这个平台线程叫 **carrier**；阻塞等待（IO、sleep、park 等）时**卸载（unmount）**，carrier 转去跑别的虚拟线程。
+
+```mermaid
+flowchart LR
+    subgraph VT["虚拟线程(可达数万~百万,栈在堆上)"]
+        V1["请求A 阻塞等DB"] 
+        V2["请求B 可运行"]
+        V3["请求C 阻塞等HTTP"]
+    end
+    subgraph CP["carrier 池(ForkJoinPool,默认并行度=可用核数)"]
+        C1["carrier-1"]
+        C2["carrier-2"]
+    end
+    V2 -->|"挂载执行"| C1
+    V1 -.->|"卸载,不占carrier"| CP
+    V3 -.->|"卸载,不占carrier"| CP
+```
+
+三个推论直接决定排查姿势：
+
+- **平台线程数 ≈ 核数**，与请求并发数脱钩。`top -Hp` 看到的忙线程是 carrier，栈顶是「此刻恰好挂载的那个虚拟线程」的帧——拿 carrier 栈当请求栈读，会张冠李戴。
+- **阻塞不再昂贵，但阻塞点照样是瓶颈**：等连接池、等下游、等锁的虚拟线程不烧 CPU，却堆积在堆上占内存、占连接与 fd。
+- **carrier 是共享资源**：少数虚拟线程若 pin 住或长时间占用全部 carrier，其余虚拟线程连被调度的机会都没有，表现为「CPU 不高、请求全卡」。
+
+调度器参数（启动时系统属性，改后需重启；一般不要调，先定位 pinning/阻塞点）：
+
+| 属性 | 含义 | 默认 |
+|------|------|------|
+| `jdk.virtualThreadScheduler.parallelism` | carrier 池并行度 | 可用处理器数 |
+| `jdk.virtualThreadScheduler.maxPoolSize` | carrier 池上限 | 256 |
+| `jdk.virtualThreadScheduler.minRunnable` | 最少可运行 carrier 数 | 并行度的一半（向上取整） |
+
+⚠️ 调大 parallelism 只是抬高 pinning 的天花板、延迟 carrier 耗尽，不修复 pinning 本身；且 carrier 变多会放大对下游的并发冲击。
+
+---
+
+### 14.2 症状识别：什么时候怀疑虚拟线程层
+
+| 症状 | 与虚拟线程的关系 | 先看 |
+|------|------------------|------|
+| jstack 线程很少（几十个）但请求大量超时 | 请求都在虚拟线程里，jstack 看不见 | §14.3 JSON dump |
+| CPU 不高、load 不高，吞吐却上不去 | carrier 被 pin/被长阻塞占满，或全卡在连接池 acquire | §14.3、§14.4 |
+| 升级 JDK 21 启用虚拟线程后，某些接口反而变慢/假死 | synchronized pinning（21–23）或下游无界并发 | §14.4、§14.6 |
+| 堆内存随并发涨、GC 压力大 | 海量虚拟线程的栈帧 + ThreadLocal 大对象驻留堆上 | §14.5 |
+| 线程数告警消失但连接池/fd 告警来了 | 瓶颈转移到下游资源（预期内） | §14.6、15 章 |
+
+误判排除：先按 00 章分流排除 GC 停顿（06 章）、容器 throttling（10 章）、下游本身故障；虚拟线程层问题的前提是「进程活着、carrier 不忙、请求不推进」。
+
+---
+
+### 14.3 定位手段（一）：抓到虚拟线程现场
+
+```bash
+# ① 确认版本与是否在用虚拟线程(JDK 21+ 才有虚拟线程;8/11/17 本章不适用)
+jcmd $PID VM.version
+# ② 传统 dump:看 carrier 与锁(⚠️ 只列平台线程,parked 的虚拟线程不在内;
+#    JDK 24+ 会在 carrier 下附带其当前挂载虚拟线程的栈,但未挂载的仍看不到)
+jcmd $PID Thread.print -l > /tmp/thread-print.txt
+# ③ 虚拟线程全貌(JDK 21+;文件已存在会失败,加 -overwrite;先 df -h 确认落盘空间,
+#    虚拟线程数十万时 JSON 可达百 MB 级;dump 含业务栈,传输/留存走合规通道)
+jcmd $PID Thread.dump_to_file -format=json -overwrite /tmp/vthreads.json
+#    纯文本版(人读友好,同样含虚拟线程):
+jcmd $PID Thread.dump_to_file -overwrite /tmp/vthreads.txt
+# ④ 三连拍:间隔 5 秒连抓 3 份 JSON,看同一批虚拟线程是否纹丝不动(与 08 章三连拍同理)
+for i in 1 2 3; do jcmd $PID Thread.dump_to_file -format=json -overwrite /tmp/vt-$i.json; sleep 5; done
+```
+
+判读要点：
+
+- JSON 按 **thread container**（创建虚拟线程的 executor / StructuredTaskScope）分组。先看哪一组数量异常膨胀——那通常就是失控的入口（如每请求新建虚拟线程去调慢下游、无超时）。
+- 按栈顶帧归类统计：大量停在同一 `socketRead` / 连接池 `acquire` / `park` 帧 = 共同等待目标，与 08 章「按栈顶分流」同一套读法，只是样本从几百平台线程变成几万虚拟线程，**必须用脚本聚合，不要肉眼翻**（jq 按 container 计数、按栈顶帧计数即可；具体字段随 JDK 版本演进，解析前先看一份样本结构）。
+- ⚠️ **JDK 21–24 的 dump_to_file 不含锁信息**：看到大量虚拟线程 BLOCKED 却查不到 monitor 归属时，回 ② 的 `Thread.print -l` 看 carrier 侧锁；JDK 25 起该 dump 含状态与锁信息（JDK-8356870），可单份判读。抓现场时把 JDK 版本与 dump 一起存档。
+- 三连拍对比：数量持续增长且栈顶不变 = 下游/资源耗尽型堆积；数量稳定但个别虚拟线程长期同栈 = 单点死等（无超时调用、等永不到来的通知）。
+
+---
+
+### 14.4 定位手段（二）：pinning 检测
+
+**pinning 是什么**：虚拟线程阻塞时本应卸载，但某些场景下 JVM 无法把它的栈从 carrier 上摘下来，carrier 被钉住陪等。carrier 数量只有核数量级，几个 pin 就能让整个调度器停摆——症状是 CPU 不高、吞吐塌陷、JSON dump 里大量虚拟线程无栈/未被调度。
+
+**版本分界（最重要的一张表）**：
+
+| 场景 | JDK 21–23 | JDK 24+（JEP 491） |
+|------|-----------|---------------------|
+| 在 `synchronized` 方法/块内阻塞、`Object.wait()`、等 monitor | **pin** | 不 pin，可卸载 |
+| native 方法 / FFM 下行调用中回调 Java 并阻塞 | pin | 仍 pin |
+| 类加载/类初始化期间阻塞 | pin | 仍 pin（少数） |
+| 普通阻塞 IO（Socket/文件流）、`Thread.sleep`、`ReentrantLock`、BlockingQueue | 不 pin | 不 pin |
+| `-Djdk.tracePinnedThreads=full/short` | 打印 pinning 栈（标注 `monitors:N` 的帧为元凶） | **已移除**，设置无效果 |
+
+检测命令：
+
+```bash
+# JFR 事件法(JDK 21+ 通用;事件默认启用、阈值 20ms,短 pin 不记录)
+# ⚠️ 录制有开销(通常低),先限时长;文件落持久卷,勿写满磁盘(15 章)
+jcmd $PID JFR.start name=pinning settings=default duration=120s filename=/tmp/pinning.jfr
+# 等录制结束(或 jcmd $PID JFR.stop name=pinning)后:
+jfr print --events jdk.VirtualThreadPinned /tmp/pinning.jfr
+# JDK 21-23 临时定位(需重启加参数;⚠️ 栈在关键代码执行中打印,高频 pin 时输出洪水,仅限短时排查):
+#   java -Djdk.tracePinnedThreads=full -jar app.jar
+```
+
+判读：事件里看 pin 的持续时长、栈中持 monitor 的帧（21–23）或 native 帧（24+ 的 `pinnedReason`/carrier 信息）。偶发短 pin 无害；**同一帧高频/长时 pin 且 carrier 数被占满**才是事故。
+
+修复路径（按优先级）：
+
+1. **升 JDK 24+（生产建议直接 25 LTS）**：synchronized pinning 整类消失，无需改代码；为 pinning 把 synchronized 改 ReentrantLock 的旧改造不必改回，按语义选锁即可。
+2. JDK 21–23 无法升级时：把 pin 帧处的 `synchronized` 换 `ReentrantLock`（阻塞时可卸载），或缩小临界区、把阻塞 IO 移出临界区；第三方库内部 synchronized 只能靠升级库/JDK。
+3. native 帧 pin（JNI/FFM）：阻塞调用不要放在虚拟线程上跑，隔离到专用平台线程池执行（见 §14.6 的隔离原则）。
+
+---
+
+### 14.5 ThreadLocal 与虚拟线程
+
+虚拟线程**支持** ThreadLocal，但语义成本变了：平台线程时代 ThreadLocal 条目数 ≈ 线程数（几百）；虚拟线程时代条目数 ≈ 并发请求数（几万起），每个条目驻留在堆上随虚拟线程存活。
+
+- 症状：启用虚拟线程后堆占用/晋升量随并发线性涨，dump 里大量同类 ThreadLocal 值对象。定位走 04 章 MAT 支配树，按 ThreadLocal 值类型聚合。
+- 原则：**不要用 ThreadLocal 在虚拟线程间传大对象/缓存**；请求上下文传递优先显式参数，或 JDK 25 已转正的 ScopedValue（JEP 506，只读、作用域绑定、用完即失效，天然适配虚拟线程）。JDK 21–24 的 ScopedValue 为预览 API，生产使用需 `--enable-preview` 并接受 API 变更风险，一般不建议在 21 上押注。
+- 框架若内部用 ThreadLocal 存上下文（如安全上下文、MDC），虚拟线程下要核对框架的传播方式与清理是否完备；虚拟线程不池化复用，「忘记 remove 串话」的风险形态与平台线程池不同，但泄漏条目会随虚拟线程生命周期堆积。
+
+---
+
+### 14.6 连接池、限流与虚拟线程的配合
+
+虚拟线程取消了「线程池大小 = 并发上限」这道天然闸门，闸门必须显式补回来：
+
+| 资源 | 虚拟线程下的正确姿势 | 事故形态 |
+|------|------------------------|----------|
+| DB 连接池 | 池大小仍按 DB 承受力定（与虚拟线程数无关）；acquire 必须有超时，快速失败优于无限排队 | 数万虚拟线程 park 在 acquire 上，RT 全面塌陷且看似「线程不忙」 |
+| 下游 HTTP/RPC | 信号量/限流器显式限并发 + connect/read 超时（08 章外呼铁律不变） | 无界并发打爆下游，雪崩回传 |
+| CPU 密集任务 | 不要放虚拟线程（不释放 carrier，等于占核）；隔离到平台线程池 | carrier 被计算占满，IO 型虚拟线程饿死 |
+| native/阻塞文件 IO 等 pin 场景 | 隔离到专用平台线程池 | pin 占满 carrier（§14.4） |
+| 入口并发 | 网关/服务端仍要限流与背压，虚拟线程不等于无限接单 | 堆/fd/连接被堆积请求吃光（15 章） |
+
+排查时看到「JSON dump 里虚拟线程海量 park 在同一 acquire 帧」，结论不是加虚拟线程或加 carrier，而是：查池大小与 DB 慢 SQL（08 §8.6）、查 acquire 超时配置、查入口是否缺限流。
+
+---
+
+### 14.7 假死排查流程（虚拟线程版）
+
+```mermaid
+flowchart TD
+    S["请求全卡/吞吐塌陷<br/>进程活着"] --> Q1{"CPU 高吗"}
+    Q1 -->|"高"| H1["先走 07 章 CPU 路径<br/>(含 GC 线程嫌疑)"]
+    Q1 -->|"不高"| D1["双份抓现场:Thread.print -l<br/>+ dump_to_file JSON 三连拍"]
+    D1 --> Q2{"虚拟线程都 park 在哪"}
+    Q2 -->|"连接池 acquire"| H2["§14.6:池/慢SQL/超时/限流"]
+    Q2 -->|"下游 socketRead"| H3["下游故障或无超时<br/>08 章外呼铁律"]
+    Q2 -->|"大量无栈/未调度<br/>carrier 全忙"| Q3{"JFR 有 VirtualThreadPinned"}
+    Q3 -->|"有,同帧高频"| H4["§14.4 pinning 修复<br/>21-23 优先升 JDK"]
+    Q3 -->|"无"| H5["carrier 被 CPU 任务占满<br/>隔离计算型任务"]
+    Q2 -->|"BLOCKED 在 monitor"| H6["锁竞争:21-24 结合 Thread.print -l<br/>25 看 JSON 锁信息;08 §8.5"]
+```
+
+止血顺序不变：摘流量/限流先行，现场双份抓完再重启；重启前确认 JSON dump 已落盘——虚拟线程现场重启即灭失，事后无从复盘。
+
+---
+
+### 14.8 carrier 饥饿的确认与监控
+
+carrier 饥饿（starvation）指可运行的虚拟线程排队等 carrier，而 carrier 全被 pin 或长任务占住。它与「虚拟线程都在等下游」的区别在于：后者 carrier 空闲、前者 carrier 全忙但吞吐为零。
+
+确认三步：
+
+1. **看 carrier 栈**：`Thread.print -l` 里 carrier 线程（`ForkJoinPool-1-worker-*` 一类命名，属 CarrierThreads 组）栈顶若大面积停在同一 synchronized/native 帧，或同一 CPU 型业务帧，即占用源。
+2. **对 JSON dump**：虚拟线程总数远超 carrier 数、且大量虚拟线程无栈帧/未挂载（还没被调度过），同时请求 RT 塌陷——排队发生在调度层，不是下游层。
+3. **查 pinning 事件**：JFR `jdk.VirtualThreadPinned` 同帧高频出现即实锤（§14.4）；无 pinning 事件而 carrier 全在算，则是 CPU 型任务混入（§14.6 隔离）。
+
+⚠️ 不要用「虚拟线程总数」做容量告警：虚拟线程便宜，总数大本身不是问题；要监控的是**排队时长与下游资源水位**——连接池 acquire 等待数/时长、下游 RT 与错误率、fd 用量（15 章）、堆上虚拟线程栈帧总量。入口侧保留并发上限（信号量/限流），让过载以快速失败而不是无限堆积的形式暴露。
+
+上线虚拟线程前的检查单（排查视角）：
+
+- JDK 版本：21–23 先评估 synchronized pinning 面（框架/驱动内部锁），能升 25 LTS 就升；
+- 全部外呼有 connect/read 超时，连接池 acquire 有超时；
+- CPU 密集与 native 阻塞已隔离到平台线程池；
+- ThreadLocal 大对象已清理，上下文传递方式已核对；
+- fd 上限、连接池、限流阈值按新并发量级重估（15 §15.4）；
+- 抓现场脚本已更新为双份 dump（§14.3），值班手册同步。
+
+---
+
+## 常见误区
+
+| 误区 | 正确认知 |
+|------|----------|
+| jstack 没几个线程 = 服务没在处理请求 | parked 虚拟线程不在传统 dump 里，用 dump_to_file JSON（§14.3） |
+| top -Hp 的忙线程栈就是慢请求栈 | 那是 carrier，栈顶是恰好挂载的虚拟线程帧，不能对号入座 |
+| 虚拟线程多了就加 carrier 并行度 | 只抬高 pinning 天花板；先定位 pin/阻塞点（§14.1、§14.4） |
+| synchronized 在虚拟线程下永远有害 | JDK 24+ JEP 491 后不再 pin；21–23 才需换锁或升级 |
+| tracePinnedThreads 能长期开着监控 | 21–23 仅短时排查（输出洪水）；24+ 已移除，用 JFR 事件 |
+| 线程不要钱了，连接池也可以放大 | 池大小由 DB 承受力决定；并发闸门要靠限流/信号量显式补（§14.6） |
+| ThreadLocal 随便用，反正线程不复用 | 条目数随并发请求数涨，堆上驻留；上下文传递用参数/ScopedValue（§14.5） |
+| CPU 密集任务也丢虚拟线程 | 不释放 carrier，饿死 IO 型虚拟线程；隔离到平台线程池 |
+
+---
+
+## 面试题精选（含追问）
+
+> 本节只给答题骨架，细节见正文对应节。
+
+- **Q1 虚拟线程假死，jstack 为什么看不见？** 传统 dump 只列平台线程，parked 虚拟线程不在内；用 `Thread.dump_to_file -format=json`（JDK 21+）按 container 分组看全貌（§14.3）。追问锁归属：21–24 该 dump 无锁信息，需配 `Thread.print -l`；25 起含锁信息。
+- **Q2 什么是 pinning，版本分界？** 阻塞不能卸载、carrier 被钉住；21–23 synchronized 内阻塞 pin，JEP 491 在 JDK 24 修复，24+ 只剩 native 帧等（§14.4）。追问检测：JFR `jdk.VirtualThreadPinned`（默认启用、20ms 阈值）；tracePinnedThreads 24 已移除。
+- **Q3 carrier 饥饿怎么判、怎么治？** CPU 不高吞吐塌、JSON dump 大量虚拟线程未调度；查 pinning 与 CPU 型任务占用，隔离后者、升级/换锁治前者，加并行度只是拖延（§14.1、§14.7）。
+- **Q4 虚拟线程下连接池怎么配？** 池大小按 DB 承受力、acquire 带超时、入口限流显式补闸门；海量 park 在 acquire 是资源耗尽不是线程不够（§14.6）。
+- **Q5 ThreadLocal 在虚拟线程下的坑？** 条目随并发数驻留堆上；大对象/缓存别走 ThreadLocal，上下文用显式参数或 ScopedValue（JDK 25 转正，§14.5）。
+
+---
+
+## 考点速查表
+
+| 考点 | 一句话要点 |
+|------|-----------|
+| dump 分界 | jstack/Thread.print 只列平台线程；虚拟线程用 dump_to_file JSON（JDK 21+） |
+| 锁信息版本差 | dump_to_file 21–24 无锁归属需配 Thread.print -l；25 起含锁信息 |
+| carrier | 执行虚拟线程的平台线程，池默认并行度=核数；top 看到的是 carrier 不是请求 |
+| pinning 定义 | 阻塞不能卸载、carrier 被钉住；少数 pin 即可停摆调度器 |
+| pinning 版本线 | 21–23 synchronized pin；JEP 491 于 JDK 24 修复；24+ 只剩 native 帧等 |
+| pinning 检测 | JFR jdk.VirtualThreadPinned（默认启用/20ms 阈值）；tracePinnedThreads 24 已移除 |
+| 调度器参数 | parallelism/maxPoolSize/minRunnable 启动时属性；调大不治 pinning |
+| ThreadLocal | 条目数随并发涨、驻留堆上；上下文传递用参数/ScopedValue（25 转正） |
+| 并发闸门 | 线程池闸门消失后，连接池超时+限流/信号量必须显式补 |
+| 任务隔离 | CPU 密集与 native 阻塞隔离到平台线程池，别占 carrier |
+| 假死现场 | 双份抓（Thread.print -l + JSON 三连拍）再重启，虚拟线程现场重启即灭失 |
+
+---
+
+## 本章出处
+
+- [JEP 444: Virtual Threads](https://openjdk.org/jeps/444)（JDK 21 转正；传统 thread dump 不含虚拟线程、dump_to_file 的设计说明）
+- [JEP 491: Synchronize Virtual Threads without Pinning](https://openjdk.org/jeps/491)（JDK 24；tracePinnedThreads 移除、VirtualThreadPinned 事件保留与增强）
+- [JEP 506: Scoped Values](https://openjdk.org/jeps/506)（JDK 25 转正）
+- Oracle《Java Platform, Standard Edition Tools Reference》jcmd 章节（Thread.dump_to_file 选项与版本适用范围，docs.oracle.com）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
+---
+
+---
+
+# 15 · 磁盘 IO 与文件描述符：打满、泄漏与假死区分
+
+> 主讲版本：JDK 8/11/17/21/25 通用（本章以 Linux 工具为主，JDK 版本差异处注明）；核实日期：2026-12-21
+>
+> 本章为 P3 追加章：编号接在附录 13 之后，但阅读顺序在附录之前（00–12 → 14 → 15 → 13 附录）。
+
+> **📌 30 秒速览**
+> 1. **load 高、CPU 不高**先想 IO 等待：Linux load 含 D 状态（不可中断睡眠，多为等磁盘）线程。`top` 看 `wa`（iowait）占比，`iostat -xz 1` 看设备 `await` 与 `%util` 定性（⚠️ 首行是自启动平均，丢弃）。
+> 2. **磁盘打满**三步：`df -h` 定分区 → `du -xhd1` 逐层下钻 → 对不上时查 **deleted 但仍被进程打开的文件**（`lsof +L1`），这类空间 du 看不见、df 却实打实占着。
+> 3. **`Too many open files`** 先数 fd：`ls /proc/$PID/fd | wc -l` 对照 `/proc/$PID/limits` 的 `Max open files`；再按类型/目标聚合，区分 socket 泄漏、文件未关、连接池无界。
+> 4. Java 服务最常见的磁盘事故是**自己写满自己**：日志不轮转、GC 日志无轮转、heap dump 反复落盘。dump 与日志必须配轮转/上限/独立分区。
+> 5. IO 假死与 CPU 假死判读相反：前者线程 D 状态、`wa` 高、栈顶在文件读写 native 帧；后者 `us` 高、栈顶在业务代码（07 章）。
+> 6. 删文件不释放空间是经典坑：进程还开着 fd 时删日志只摘目录项，空间等进程关 fd/重启才回来——止血用截断（`: > file`）或重启进程，别只 `rm`。
+
+---
+
+### 15.1 背景原理：fd、页缓存与 D 状态
+
+**文件描述符（fd）**是进程打开文件/socket/管道的句柄表索引。每个进程有软/硬上限（`RLIMIT_NOFILE`），超限时 `open/socket/accept` 失败并抛 `Too many open files`（Java 侧多为 `IOException`/`SocketException` 包装）。注意它与「线程数上限」「端口耗尽」是三件不同的事，报错原文先分清。
+
+**页缓存**使「写成功」≠「落盘」：普通写先进页缓存，脏页由内核回写。磁盘慢时回写跟不上，写线程在 `write/fsync` 里被拖住；`fsync` 密集（如每条消息刷盘）把设备延迟直接暴露给业务线程。读侧同理：缓存未命中的随机读把线程挂进 D 状态等设备。
+
+**D 状态（TASK_UNINTERRUPTIBLE）**：线程在内核里等 IO 完成，不可被信号打断（`kill -9` 也杀不掉，要等 IO 返回）。load average 统计 R+D 两类线程，所以**磁盘卡死时 load 冲高而 CPU 使用率很低**，这是与 CPU 假死最干净的区分信号。
+
+```mermaid
+flowchart TD
+    S["load 高 / RT 塌陷"] --> Q1{"top 看 wa 与 us 谁高"}
+    Q1 -->|"us 高"| H1["CPU 假死 → 07 章"]
+    Q1 -->|"wa 高"| D1["iostat -xz 1 看 await/%util<br/>丢弃首行"]
+    Q1 -->|"都不高"| H2["线程在等锁/连接池/下游<br/>→ 08 章 / 14 章"]
+    D1 --> Q2{"df -h 满了吗"}
+    Q2 -->|"满"| H3["§15.3 打满排查<br/>du 下钻 + deleted 文件"]
+    Q2 -->|"不满但 await 高"| H4["设备慢/争抢:查同盘邻居<br/>fsync 密集/随机 IO 形态"]
+```
+
+---
+
+### 15.2 定位手段（一）：iostat 判读
+
+```bash
+# ⚠️ 需 sysstat 包;首行是自启动以来平均值,丢弃看后续行(与 top/vmstat 同理)
+iostat -xz 1 5        # -x 扩展统计 -z 跳过无活动设备,间隔 1s 采 5 次
+vmstat 1 5            # 辅看:wa 列(iowait%)、bi/bo(块设备读写 KB/s),首行丢弃
+top -b -d 1 -n 2      # 看第二帧:%Cpu 的 wa 占比;进程级看 D 状态线程数
+ps -eo pid,stat,comm | awk '$2 ~ /^D/' | head   # 哪些进程有线程卡在 D 状态
+```
+
+关键列怎么读（`iostat -x` 设备行）：
+
+| 列 | 含义 | 判读 |
+|----|------|------|
+| `r/s` `w/s` | 每秒读/写请求数 | 与业务量级对照，突增先查谁在刷盘 |
+| `rkB/s` `wkB/s` | 每秒读/写 KB | 吞吐；小请求高 IOPS 与大请求高带宽是两种打法 |
+| `r_await` `w_await` | 读/写平均等待（ms，含排队+服务） | 核心指标：与设备基线比，持续数倍于基线即设备在排队（经验量级，SSD/HDD/云盘基线差异大，不要套统一阈值） |
+| `aqu-sz` | 平均队列长度 | 持续 >1 说明请求在排队等设备 |
+| `%util` | 设备忙碌时间占比 | 接近 100% 只说明设备没闲过；多队列 SSD 在 100% 仍可扩吞吐，须与 await 联合判读，不能单看 util 定罪 |
+| CPU 行 `%iowait` | CPU 空闲且有未完成 IO 的时间占比 | 高 iowait + 高 await = IO 瓶颈；只有 iowait 高而 await 正常，多为少量慢请求挂着，不必大动 |
+
+Java 侧对齐：iostat 异常的时间段，对照 GC 日志（06 章）、应用日志量、dump 落盘记录——**先确认是不是自己在写**（日志洪水、dump、本地缓存刷盘），再怀疑设备与邻居。容器/云盘场景还要核对 IOPS/吞吐配额是否被打满（云厂商监控），本机 iostat 看不到配额天花板。
+
+---
+
+### 15.3 定位手段（二）：磁盘打满
+
+```bash
+df -h                 # 哪个分区满;注意容器 overlay 与挂载卷分别看
+df -i                 # inode 是否耗尽(海量小文件时空间没满也会报 No space left)
+# 逐层下钻找大户(⚠️ du 扫大目录有 IO 开销,生产低峰/限速; -x 不跨文件系统)
+du -xhd1 /var/log 2>/dev/null | sort -h | tail
+du -xhd1 /data/app 2>/dev/null | sort -h | tail
+# df 与 du 对不上(差额大):查已删除但仍被打开的文件
+lsof +L1 2>/dev/null | head -30    # NLINK=0 且 SIZE 很大的行就是元凶;⚠️ 需权限看全,容器内可能缺 lsof
+ls -l /proc/$PID/fd 2>/dev/null | grep deleted   # 无 lsof 时按进程查
+```
+
+三类打满与处置：
+
+1. **日志打满**：应用日志/GC 日志无轮转或轮转保留过多。止血截断当前文件（`: > app.log`，进程 fd 不变、空间立即释放；⚠️ 截断会丢日志证据，先确认已留样/已采集）；根治配轮转（大小+天数双上限）与日志级别治理。注意轮转方式：`copytruncate` 不需重启但有丢日志窗口；rename+通知进程重开（logback/log4j2 自带轮转属此类）无窗口但配置错时进程会继续写已改名文件。
+2. **dump 打满**：`HeapDumpOnOutOfMemoryError` 反复触发、人工 dump 不清理。dump 目录与日志/数据**分分区**，配保留份数与过期清理；抓 dump 前先 `df -h`（00 章黄金五分钟已含此步）。
+3. **deleted 文件占空间**：日志被外部脚本 `rm` 但进程 fd 未关，`df` 显示满、`du` 找不到。处置：让进程重开日志（重启/信号/框架 reload）或重启进程释放；预防：轮转交给日志框架或 logrotate 的 `copytruncate`/postrotate 通知，不要裸 `rm` 在写文件。
+
+inode 耗尽单独记：`df -h` 有空间却报 `No space left on device`，查 `df -i`；常见于海量小文件缓存/会话文件，处置是清理+改存储形态（合并文件/换 KV 存储），加磁盘容量不解决 inode 上限（除非重建文件系统）。
+
+---
+
+### 15.4 定位手段（三）：Too many open files 与 fd 泄漏
+
+```bash
+# ① 当前用量 vs 上限
+ls /proc/$PID/fd | wc -l
+grep 'Max open files' /proc/$PID/limits    # 软/硬上限以进程实际值为准,不是当前 shell 的 ulimit
+ulimit -n                                   # 仅当前 shell 参考;systemd 服务看 LimitNOFILE、容器看运行时配置
+# ② 按目标聚合:泄漏的是哪类 fd
+ls -l /proc/$PID/fd | awk '{print $NF}' | sed 's/[0-9]*$//' | sort | uniq -c | sort -rn | head
+# ③ 有 lsof 时看明细(⚠️ lsof 扫全进程可能慢,生产慎用全量;优先 -p 限定进程)
+lsof -p $PID 2>/dev/null | awk '{print $5}' | sort | uniq -c | sort -rn   # TYPE 列:socket/REG/PIPE 等
+# ④ 持续观察:泄漏是单调涨,正常波动会回落
+while true; do echo "$(date +%T) $(ls /proc/$PID/fd | wc -l)"; sleep 60; done
+```
+
+判读分流：
+
+| 聚合特征 | 高概率原因 | 处置 |
+|----------|-----------|------|
+| socket fd 单调涨 | 连接未关/连接池无界/下游半开连接堆积 | 查连接池配置与关闭路径；`ss -tanp` 看状态分布（CLOSE-WAIT 多 = 对端已关本地未关） |
+| REG 文件 fd 涨 | 文件流未关（异常路径漏 close）、每请求打开不释放 | 代码审查 try-with-resources；临时调高上限只争取时间 |
+| pipe/eventpoll 涨 | 框架/库资源未释放、Selector 未关 | 查 NIO/Netty 资源释放与版本已知问题 |
+| 总量贴着软上限但不涨 | 上限本身太低（默认 1024 残留） | 按并发量级调 `LimitNOFILE`/容器 ulimit，并留余量；⚠️ 调上限需重启进程生效 |
+
+socket 类再细看状态分布：
+
+```bash
+ss -tanp 2>/dev/null | awk 'NR>1 {print $1}' | sort | uniq -c | sort -rn  # 连接状态分布(需权限看进程列)
+ss -tan state close-wait | wc -l    # CLOSE-WAIT 多=对端已关、本地未 close,典型连接泄漏签名
+ss -tan state time-wait | wc -l     # TIME-WAIT 多且报 Cannot assign requested address 转 §15.8
+```
+
+原则：**调高上限是止血不是根治**。fd 单调涨就是泄漏，上限翻倍只是把事故推迟一倍时间；根治靠聚合特征定位未关闭路径。Java 侧可用 JFR/堆 dump 辅助找未关闭的流对象，但 fd 计数与聚合在 OS 层更快、更权威。
+
+与虚拟线程的交叉（14 章）：虚拟线程让并发连接数可以远超平台线程时代，fd 上限与连接池大小成为先到的天花板；启用虚拟线程前先按目标并发核对 `Max open files` 与下游连接预算。
+
+---
+
+### 15.5 IO 等待与 CPU 假死区分
+
+| 维度 | IO 假死（本章） | CPU 假死（07 章） |
+|------|------------------|-------------------|
+| top 分解 | `wa` 高、`us` 低 | `us` 高（或 GC 线程占满） |
+| load vs CPU | load 高、CPU 使用率低（D 状态计入 load） | load 与 CPU 同高 |
+| 线程状态 | 大量 D 状态；jstack 栈顶在文件读写 native 帧 | RUNNABLE 栈顶在业务/正则/序列化代码 |
+| iostat | await/aqu-sz 持续高位 | 设备空闲 |
+| 第一动作 | iostat+df 定性（§15.2、§15.3） | top -Hp → 十六进制 → jstack 对号 |
+
+混合形态注意：磁盘慢会拖慢 GC 日志/日志落盘与 swap（若开启），表现为 GC 停顿与 IO 等待叠加；先治 IO 侧（打满/设备慢），再回 06 章看 GC 是否恢复正常，不要在 IO 事故中调 GC 参数。
+
+---
+
+### 15.6 iostat 样例判读与写形态问题
+
+一份典型的 IO 瓶颈采样（数值示意，基线以自有设备为准）：
+
+```text
+Device            r/s     w/s    rkB/s    wkB/s   r_await w_await aqu-sz  %util
+sda              12.0  4800.0    96.0  61440.0     2.10   48.60   12.4   99.8
+```
+
+读法：写请求 4800/s、写吞吐约 60MB/s 不算大，但 `w_await` 48.6ms、`aqu-sz` 12.4——请求在设备队列里排长队，写线程被拖住。此时查 Java 侧「谁在高频小写+刷盘」：日志同步落盘（logback/log4j2 同步 appender 每条 flush）、每消息 fsync 的本地队列、GC 日志与应用日志同盘争抢，都是常见形态。处置方向是**改写形态**（异步日志、批量刷盘、日志与数据分盘），而不是先换更大的盘。
+
+反例形态：`%util` 100% 但 `await` 贴近基线、`aqu-sz` 低——多队列 SSD 正常满负荷，不要误报瓶颈。`r_await` 单独冲高而写正常，多为随机读打穿页缓存（本地缓存文件、冷数据扫描），先查读来源与缓存命中，再谈设备。
+
+脏页回写卡顿：内存脏页积压到阈值后，写线程被内核限速回写，表现为周期性写延迟尖峰。辅查：
+
+```bash
+grep -E 'Dirty|Writeback' /proc/meminfo   # 脏页与正在回写量;持续高位说明回写跟不上写入
+cat /proc/pressure/io                     # PSI:IO 压力, some/full avg10 持续高位=任务在等 IO(内核 4.20+)
+```
+
+⚠️ `/proc/pressure/io` 需内核开启 PSI（多数发行版默认开，容器内可能不可见）；看不到时回 iostat+await 判读，不要因缺指标停摆。
+
+---
+
+### 15.7 日志与 dump 治理清单（防自己写满自己）
+
+Java 服务磁盘事故大半是自产自销，上线前逐项核对：
+
+| 项 | 要求 | 失守形态 |
+|----|------|----------|
+| 应用日志轮转 | 大小+保留天数双上限，总量封顶 | 单文件无限涨 / 按天轮转但保留 365 天 |
+| GC 日志轮转 | `-Xlog:gc*:file=...:filecount=N,filesize=...` 配轮转（JDK 9+ 统一日志写法，见 12 章） | 无轮转长写，数月后打满 |
+| heap dump 目录 | 独立分区/卷、保留份数上限、过期清理 | OOM 反复触发 dump 叠罗汉，二次事故 |
+| JFR/诊断文件 | 录制限时长、落盘目录有配额、事后清理 | 常开录制写满 /tmp |
+| 容器日志 | 运行时日志轮转（max-size/max-file 或等价配置） | 容器 json 日志无限涨打满宿主机 |
+| 磁盘水位告警 | 分区使用率 + inode 使用率双告警，留处置余量 | 100% 才发现，无腾挪空间抓现场 |
+
+止血顺序（已打满时）：先截断/清理可再生文件（日志、旧 dump）恢复写入 → 确认服务恢复 → 再查增长源与轮转配置。⚠️ 清理前留样：事故时间段日志与最近一份 dump 是复盘证据，全删等于自毁现场（00 章止血先留现场原则在此同样成立）。
+
+---
+
+### 15.8 易混淆三件套：fd 上限、端口耗尽、线程上限
+
+三者报错相近、处置完全不同，先按原文分流再动手：
+
+| 报错原文 | 本质 | 确认命令 | 处置方向 |
+|----------|------|----------|----------|
+| `Too many open files` | 进程 fd 达 RLIMIT_NOFILE | §15.4 计数对照 limits | 查泄漏/调上限 |
+| `Cannot assign requested address` | 本地临时端口耗尽（大量 TIME-WAIT 占端口） | `ss -tan state time-wait \| wc -l`；`cat /proc/sys/net/ipv4/ip_local_port_range` | 连接复用/连接池、缩短 TIME-WAIT 占用、扩端口范围（需评估） |
+| `unable to create new native thread` | 线程数/native 内存上限 | 08 §8.4 线程名统计 | 查线程来源，勿加 -Xmx |
+
+Java 侧辅助定位 fd 泄漏：OS 层聚合（§15.4）先定类，再回代码找未关闭路径——重点查异常分支漏关、连接池借还不对称、每请求新建客户端不复用。堆 dump 里同类流/连接对象数量与 fd 涨幅对齐，可作举证；但不要一上来就抓 dump，fd 计数曲线+聚合特征通常已足够定性。
+
+⚠️ 调 `ip_local_port_range`、TIME-WAIT 相关 sysctl 属整机级变更，需评估对同机其他服务的影响并走变更流程，不要在事故中随手改。
+
+---
+
+## 常见误区
+
+| 误区 | 正确认知 |
+|------|----------|
+| load 高就是 CPU 不够 | load 含 D 状态；wa 高时加 CPU 无用，先查磁盘（§15.1） |
+| %util 100% = 磁盘瓶颈实锤 | 多队列 SSD 100% 仍可扩吞吐；与 await/aqu-sz 联合判读（§15.2） |
+| rm 掉大日志空间就回来了 | 进程 fd 未关时空间不释放；截断或重启进程（§15.3） |
+| df 满但 du 找不到大文件 = df 错了 | deleted 未关文件或 inode 耗尽，分别查 lsof +L1 与 df -i |
+| Too many open files 调大 ulimit 就好 | 单调涨是泄漏，调上限只推迟事故；先聚合定位（§15.4） |
+| shell 里 ulimit -n 就是进程上限 | 以 /proc/$PID/limits 为准；systemd/容器配置与 shell 无关 |
+| dump 放哪都行 | dump 与日志/数据分分区+保留上限，否则 OOM 时二次打满磁盘 |
+
+---
+
+## 面试题精选（含追问）
+
+> 本节只给答题骨架，细节见正文对应节。
+
+- **Q1 load 高但 CPU 不高，怎么查？** load 含 D 状态；看 wa 与 iostat await/%util 定性 IO，再 df/du/lsof 分流打满与设备慢（§15.1、§15.2）。追问 %util 陷阱：多队列设备 100% 不等于瓶颈，await 才是排队证据。
+- **Q2 df 显示满、du 找不到大文件？** deleted 但 fd 未关（lsof +L1）或 inode 耗尽（df -i）；处置截断/重启进程、清理小文件（§15.3）。
+- **Q3 Too many open files 排查顺序？** 数 fd 对照 /proc/$PID/limits → 按目标聚合分 socket/文件/pipe → 单调涨判泄漏定位未关路径，调上限只止血（§15.4）。追问 CLOSE-WAIT 多：对端已关、本地未 close。
+- **Q4 日志轮转 copytruncate vs rename？** 前者不重启但有丢日志窗口，后者需进程重开文件、无窗口；裸 rm 在写文件会造成 deleted 占空间（§15.3）。
+
+---
+
+## 考点速查表
+
+| 考点 | 一句话要点 |
+|------|-----------|
+| load 构成 | R+D 两类线程；磁盘卡死时 load 高、CPU 低 |
+| iostat 首行 | 自启动平均，丢弃；await 看排队、%util 不能单独立罪 |
+| iowait 判读 | wa 高+await 高才是 IO 瓶颈；单 wa 高可能只是少量慢请求 |
+| 打满三步 | df -h 定分区 → du -xhd1 下钻 → 对不上查 lsof +L1 deleted 文件 |
+| inode 耗尽 | df 有空间仍 No space left 查 df -i；海量小文件是元凶 |
+| 删文件不释放 | fd 未关空间不回；截断 `: > file` 或重启进程 |
+| fd 计数 | ls /proc/$PID/fd 对照 /proc/$PID/limits，不看 shell ulimit |
+| fd 泄漏判读 | 单调涨=泄漏；按 socket/REG/pipe 聚合定位；调上限只止血 |
+| dump/日志治理 | 轮转双上限、保留份数、与数据分分区，防自己写满自己 |
+| IO vs CPU 假死 | wa/D 状态/await 高 vs us 高/栈顶业务帧，第一动作完全不同 |
+
+---
+
+## 本章出处
+
+- Linux man-pages：iostat(1)、lsof(8)、proc(5)（/proc/$PID/fd 与 limits）、getrlimit(2)（RLIMIT_NOFILE 语义）
+- sysstat 官方文档（iostat 扩展列定义，github.com/sysstat/sysstat）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；设备 await 基线随介质与云盘规格差异大，以自有基线为准。
 
 ---
 

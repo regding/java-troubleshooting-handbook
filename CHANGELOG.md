@@ -2,6 +2,12 @@
 
 本手册的版本事实以 [13 章附录](13-appendix-references.md) 的核实记录为准；标注「未核实」的条目不在已核实范围内。
 
+## 2026-12-21 · P3 拓展（追加章）
+
+- 新增 [14 章 · 虚拟线程排查](14-virtual-threads.md)：传统 dump 看不见虚拟线程与 `Thread.dump_to_file -format=json`（JDK 21+，21–24 无锁信息需配 `Thread.print -l`、25 起含锁信息）、pinning 版本分界（JDK 21–23 synchronized pin，JEP 491 于 JDK 24 修复，`jdk.tracePinnedThreads` 24 已移除）与 JFR `jdk.VirtualThreadPinned` 检测、carrier 饥饿、ThreadLocal/ScopedValue、连接池与限流配合、假死流程。
+- 新增 [15 章 · 磁盘 IO 与文件描述符](15-disk-io-fd.md)：iostat await/%util/iowait 判读、磁盘打满（du 下钻、deleted 未关文件、inode 耗尽）、`Too many open files` 计数聚合与泄漏定位、日志/dump 轮转治理、IO 假死与 CPU 假死区分、fd/端口/线程上限三件套分流。
+- 阅读顺序与合并顺序：14/15 为追加章（编号不重排），阅读与合并版顺序为 00–12 → 14 → 15 → 13 附录；`tools/merge.py` 已改此顺序（附录置最后）。00 章新增 D7/D8 与 F 类症状路由，08/07 章加指向 14/15 章的小节。
+
 ## 2026-12-21 · P2 去重收敛
 
 - 权威源确立：README 与 00 章明确本手册为 JVM 生产排查事实权威源，面试答题框架见姊妹库 java-interview-prep 第 33 章并回链本手册，两库不一致以本手册为准。
