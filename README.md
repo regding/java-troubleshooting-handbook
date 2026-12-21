@@ -8,6 +8,8 @@
 >
 > **适用人群**：1 年以上 Java 后端工程师；对 JVM 有基本概念（堆/栈/GC 名词），但遇到线上问题不知道从哪下手，或知道工具却讲不清原理的工程师。
 >
+> **权威源声明**：本手册为 JVM 生产排查的**事实权威源**——命令、参数、默认值与版本事实以本手册为准（版本事实核实记录见 [13 章附录](13-appendix-references.md)）；面试答题框架与系统化复习见姊妹库 [java-interview-prep 第 33 章](https://github.com/regding/java-interview-prep/blob/main/33-jvm-production-troubleshooting.md)，两库说法不一致时以本手册为准并欢迎按勘误规范反馈。
+>
 > **版本口径**：徽章中的 JDK 8/11/17/21/25 是正文主讲的 LTS 基线；JDK 26/27 的默认变化（如 JDK 27 全环境默认 G1）单列在 [13 章附录](13-appendix-references.md)，每章章首亦有主讲版本与核实日期。
 
 ---
@@ -109,30 +111,30 @@ flowchart TD
 
 | 文件 | 行数 | 状态 |
 |------|------|------|
-| README.md | 175 | ✅ 完成|
-| 00-quick-index.md | 212 | ✅ 完成（含 5 张决策流程图）|
-| 01-methodology-toolbox.md | 327 | ✅ 完成|
-| 02-memory-regions.md | 243 | ✅ 完成|
-| 03-oom-scenarios.md | 302 | ✅ 完成|
-| 04-memory-leak.md | 188 | ✅ 完成|
-| 05-gc-fundamentals.md | 236 | ✅ 完成|
-| 06-gc-tuning.md | 258 | ✅ 完成|
-| 07-cpu-hot.md | 206 | ✅ 完成|
-| 08-thread-lock.md | 308 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
-| 09-classloading-metaspace.md | 206 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
-| 10-offheap-container.md | 252 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
+| README.md | 177 | ✅ 完成|
+| 00-quick-index.md | 214 | ✅ 完成（含 5 张决策流程图）|
+| 01-methodology-toolbox.md | 308 | ✅ 完成|
+| 02-memory-regions.md | 227 | ✅ 完成|
+| 03-oom-scenarios.md | 286 | ✅ 完成|
+| 04-memory-leak.md | 172 | ✅ 完成|
+| 05-gc-fundamentals.md | 220 | ✅ 完成|
+| 06-gc-tuning.md | 242 | ✅ 完成|
+| 07-cpu-hot.md | 190 | ✅ 完成|
+| 08-thread-lock.md | 289 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
+| 09-classloading-metaspace.md | 193 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
+| 10-offheap-container.md | 239 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
 | 11-production-cases.md | 186 | ✅ 完成（10 个典型故障场景+方法论）|
-| 12-jvm-flags.md | 178 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
+| 12-jvm-flags.md | 165 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
 | 13-appendix-references.md | 98 | ✅ 完成（联网核实版本事实+来源索引）|
-| 合并版完整文件 | 3313 | ✅ 已生成|
+| 合并版完整文件 | 3144 | ✅ 已生成|
 
-全库章节合计 **3,200 行**（14 章，README 175 行，合并版 3313 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+全库章节合计 **3,029 行**（14 章，README 177 行，合并版 3144 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
 
 ---
 
 ## 姊妹库
 
-- [java-interview-prep](https://github.com/regding/java-interview-prep)：Java 后端资深工程师/架构师面试复习宝典（34 章）。本手册是生产排查的事实权威源；面试答题框架与系统化复习见姊妹库。
+- [java-interview-prep](https://github.com/regding/java-interview-prep)：Java 后端资深工程师/架构师面试复习宝典（34 章）。分工：**本手册为 JVM 生产排查事实权威源**（命令/参数/默认值/版本事实以此为准）；面试答题框架见姊妹库 [第 33 章 · JVM 生产排查实战](https://github.com/regding/java-interview-prep/blob/main/33-jvm-production-troubleshooting.md)，该章只保留答题结构并回链本手册，不再复制维护同一批事实。
 
 ---
 

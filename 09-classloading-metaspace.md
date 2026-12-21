@@ -157,28 +157,15 @@ jcmd $PID VM.classloader_stats | grep com.foo
 
 ### 9.6 面试题精选（含追问）
 
-**Q1：什么是双亲委派？为什么需要它？（追问：哪些场景破坏了它？为什么可以破坏？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：子加载器收到加载请求先上抛父级，父级无法完成才自己加载。意义：核心类唯一且安全——自定义 java.lang.String 到不了自己的加载逻辑，避免核心 API 被替换；同时保证同一类全局只有一份 Class。追问：三个标准破坏点：①SPI——Bootstrap 无法加载 classpath 实现，通过线程上下文类加载器反向委托（JDBC）；②Tomcat child-first 实现应用隔离；③热替换每次新建加载器。可破坏的前提是理解「委派只是默认策略」，JVM 只校验类的命名空间一致性而不强制委派路径。
-
-**Q2：Metaspace 和 PermGen 区别？（追问：Metaspace 会溢出吗？怎么防？）**
-
-答：JDK8 起 PermGen 移除（JEP 122），元数据入 native 内存；上限从 MaxPermSize 变为默认无界；字符串常量池早在 JDK7 已入堆。追问：会——MaxMetaspaceSize 未设时受制于进程地址空间与物理内存，最终系统级 OOM；动态类生成（Groovy/CGLIB/反射 accessor）持续增长时必然触顶。防护：设 MaxMetaspaceSize 强制提前暴露问题、监控 jstat MC/MU 斜率、MAT 查重复类与加载器引用链。
-
-**Q3：ClassNotFoundException 与 NoClassDefFoundError 区别？（追问：为什么修复了静态块异常之后还偶发 NCDFE？）**
-
-答：CNFE 是显式加载找不到字节的受检异常；NCDFE 是隐式解析时类缺失的 Error——常见于运行时缺包或多版本裁剪。追问：因为类初始化失败会被缓存：首次抛 EIIE 并把类标记失败，后续所有使用直接 NCDFE 且不带原因。若只修了部分实例（比如仅某台机器的环境变量问题），其他机器仍会在首次访问时失败再进入缓存态，看起来就像「修了还犯」；彻底修复要保证静态初始化幂等且不依赖不稳定外部状态。
-
-**Q4：如何定位一个类到底被哪个 ClassLoader 加载？（追问：生产环境没有重启窗口怎么办？）**
-
-答：开发期直接 `obj.getClass().getClassLoader()` 打印；启动期开 `-Xlog:class+load` 看「来源 jar + 加载器」。追问：不停机方案：Arthas `sc -d com.foo.Bar` 直接输出类加载器链与来源 URL；`classloader` 命令列出全部加载器树；配合 `jad` 反编译确认运行中的实际版本。这套组合拳对排查「多版本 jar 冲突」「类被谁加载」几乎零成本。
-
-**Q5：一个跑了两年的老系统突然频繁 Full GC 且元空间涨满，你怎么下手？（追问：如果 MAT 显示几千个重复类呢？）**
-
-答：三步：①确认涨幅曲线——持续涨不回落即泄漏而非配置不足；②dump 后看 Class Loader Explorer 哪个加载器类数暴涨；③对该加载器做 GC Roots 引用链找钉住它的对象（常见：未关闭线程池/ThreadLocal/JDBC 注册）。追问：几千个重复类说明同名类被反复加载——基本锁定脚本引擎或动态代理在批量生成。顺着 Duplicate Classes 的类名前缀定位到具体框架（Groovy 脚本名/CGLIB 的 $$EnhancerBySpringCGLIB$$ 标识），然后治源头：脚本结果缓存、代理配置复用，而不是盲目调大 MaxMetaspaceSize 掩盖问题。
+- **Q1 双亲委派为何需要、哪些场景破坏？** 核心类唯一且防替换（§9.1）；破坏点 SPI 上下文加载器、Tomcat child-first、热替换新加载器——委派只是默认策略，JVM 只校验命名空间。
+- **Q2 Metaspace vs PermGen、会溢出吗？** JDK8 元数据入 native、上限默认无界（§9.2）；会溢出，设 MaxMetaspaceSize 提前暴露、监控 MC/MU 斜率、MAT 查重复类。
+- **Q3 CNFE vs NCDFE？** 显式加载找不到的受检异常 vs 隐式解析缺类的 Error（§9.4）。追问：初始化失败被缓存，后续直接 NCDFE 不带原因，静态初始化须幂等且不依赖不稳定外部状态。
+- **Q4 类被哪个 ClassLoader 加载？** `getClassLoader()` 或 `-Xlog:class+load`（§9.1）。追问不停机：Arthas `sc -d`/`classloader`/`jad` 组合零成本确认。
+- **Q5 老系统元空间涨满频繁 FGC？** 确认曲线不回落→Class Loader Explorer 找暴涨加载器→GC Roots 找钉住者（§9.3）。追问几千重复类：锁定脚本引擎/动态代理批量生成，治源头勿盲目调大上限。
 
 ---
-
 ### 9.7 考点速查表
 
 | 考点 | 一句话要点 |
