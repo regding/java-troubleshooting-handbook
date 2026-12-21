@@ -1521,7 +1521,7 @@ flowchart TD
 - **Humongous 判定**：对象 ≥ Region 一半即为 humongous，占用一个或多个连续 Region，逻辑上属老年代——**大对象泛滥会打乱 G1 的回收节奏与停顿预测**（06 章实战）；
 - **RSet（Remembered Set）**：解决「老年代单独分区指向新生代」的点入引用，避免回收单区时全堆扫描；代价是写屏障维护开销与额外内存（大堆可达数百 MB）；
 - **停顿预测模型**：统计每个 Region 回收成本（历史均值）。注意 CSet 构成：**Young GC 的 CSet 是全部年轻代 Region**（不挑）；**Mixed GC** 才在 `-XX:MaxGCPauseMillis`（默认 200ms）软目标预算内按收益挑部分老年代 Region 加入 CSet；
-- **Mixed GC**：**老年代容量占用率**达 `InitiatingHeapOccupancyPercent`（IHOP，官方定义为老年代容量百分比，JDK8 旧文档「整堆」口径已过时；初始值 45，JDK9+ 默认自适应——依据并发标记耗时与老年代分配速率动态推算，非随停顿目标调）后启动并发周期，随后几轮 Young GC 顺带回收部分老年代 Region（即 Mixed GC）；
+- **Mixed GC**：**整堆占用率**达 `InitiatingHeapOccupancyPercent`（IHOP，初始值 45；JDK9+ 默认自适应、随停顿目标动态调整）后启动并发周期，随后几轮 Young GC 顺带回收部分老年代 Region（即 Mixed GC）；
 - **失败退化链**：并发标记跟不上分配 → `to-space exhausted` → Full GC（JDK10 起并行 Full GC，不再是单线程 Serial Old 兜底）——这是 G1 最需要避免的雪崩路径。基本类型数组等 humongous 对象在并发周期中可被 eager reclaim，并非一律等 Full GC。
 
 ---
@@ -1755,7 +1755,7 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 |------|------|------|
 | MaxGCPauseMillis | 200ms | 停顿目标，过小适得其反 |
 | G1HeapRegionSize | 自动(~2048份取2^n) | 手动设需评估最大对象 |
-| InitiatingHeapOccupancyPercent | 45(初始值,JDK9+自适应) | 老年代容量占用阈值(官方定义;JDK8 旧文档整堆口径勿混用);固定须 -XX:-G1UseAdaptiveIHOP |
+| InitiatingHeapOccupancyPercent | 45(初始值,JDK9+自适应) | 整堆占用阈值;固定须 -XX:-G1UseAdaptiveIHOP |
 | G1NewSizePercent / G1MaxNewSizePercent | 5 / 60 | G1 新生代占比下限/上限(G1 不用 -Xmn) |
 | G1ReservePercent | 10 | 预留防 to-space exhausted |
 | ConcGCThreads | 自动 | 并发标记线程数 |
