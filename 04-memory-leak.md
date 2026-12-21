@@ -135,32 +135,16 @@ JFR 辅助：开启 OldObjectSample 事件（profile 档默认开）记录「长
 
 ## 面试题精选（含追问）
 
-**Q1：Java 有 GC 为什么还会内存泄漏？（追问：什么对象 GC 永远不会回收？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：GC 回收的前提是「不可达」，泄漏对象是「可达但无用」——静态集合、运行中的线程、加载器等仍持有强引用，可达性分析认为它们是活的。典型如 static Map 缓存只增不减、ThreadLocal 在线程池场景忘 remove。追问：只要从 GC Roots（线程栈、静态字段、JNI 全局引用、活跃的 ClassLoader 及其类）出发存在强引用链的对象永不回收；特殊的是 Class 对象本身——生命周期跟随其 ClassLoader，bootstrap 层的基本伴随 JVM 终身；而 intern 字符串在 StringTable 中是弱引用登记、无强引用即可被 GC，不跟随 ClassLoader（跟随加载器的是类常量池字面量）。
-
-**Q2：怎么在不重启服务的前提下判断是不是泄漏？（追问：dump 太大下载不动怎么办？）**
-
-答：三板斧：①jstat -gcutil 观察 FGC 后 O 列是否回落（连续多次 FGC 不落→高度怀疑）；②定时采样 jmap -histo（不带 live）Top20，看头部类的实例数是否单调上涨；③Arthas vmtool 直接读嫌疑缓存的 size 与抽样内容。三者互相印证即可定性，不必立刻 dump。追问：①服务器本地装 MAT headless 解析出 HTML 报告（ParseHeapDump.sh + suspects 配置）只下载报告；②jmap -histo 输出留存代替 dump；③JFR OldObjectSample 记录长寿对象分配栈，文件只有几十 MB；④确实要 dump 时用 gzip（hprof 压缩比约 3~5 倍）+ 分块传输。
-
-**Q3：ThreadLocal 为什么会导致泄漏？remove 之后呢？（追问：InheritableThreadLocal 在线程池里有什么坑？）**
-
-答：Thread 的 ThreadLocalMap 中 Entry 的 key 是弱引用、value 是强引用；key 被 GC 后 Entry 变 stale（key=null），但 value 仍被线程强引用无法回收，线程池线程长命则堆积。set 相同 ThreadLocal 会覆盖、remove 会清理该 Entry——所以规范是 finally 里 remove。另外 Map 自身在 set/get/remove 时有探测式清理（expungeStaleEntry）兜底，但不保证及时。追问：ITL 只在创建子线程时拷贝一次父线程的值；线程池线程是复用的，子任务拿到的是「上一个任务残留的值」而非当前调用方上下文——链路追踪/用户态传递场景必须用 TTL（TransmittableThreadLocal）并在提交时 wrap，否则既脏又漏。
-
-**Q4：MAT 里浅堆（Shallow）、深堆（Retained）的区别？为什么泄漏分析以 retained 为准？（追问：什么是支配关系？）**
-
-答：浅堆是对象自身占用的堆大小（含头与字段引用槽）；深堆是该对象的 retained size——若它被回收能连带释放的总大小，等于自身浅堆加所有「仅经由它可达」对象的深堆。泄漏分析关心「删谁能释放多少」，所以以 retained 为准。追问：X 支配 Y 指「Y 的所有可达路径都经过 X」；把支配关系建成树就是 Dominator Tree，根节点 retained≈整个堆。注意深堆之和可能大于浅堆之和（共享对象被计入多个支配节点时 MAT 会做精确去重计算），也可能远小于直觉（被更上游节点支配的下级不再重复计）。
-
-**Q5：Caffeine 缓存为什么能防住大部分缓存型泄漏？它自己的坑是什么？（追问：weakKeys 有什么副作用？）**
-
-答：强制 maximumSize/Weight 上限 + W-TinyLFU 淘汰策略 + expireAfter 写入/访问过期，容量天然封顶；相比手动 HashMap 它把「忘记删」的风险收敛为配置问题。坑：①weigher 设置不当会让权重恒 0 导致上限失效；②异步 loading 缓存击穿时要配 sync 构造；③监控命中率与条目数，防止上限本身设得过大变成合法的「慢泄漏」。追问：weakKeys 使 key 进入弱引用，比较时改用 ==（身份相等）而非 equals——自定义 key 类若重写过 equals/hashCode，weakKeys 下会出现「看似相同实则不同条目」的重复缓存，语义完全改变，多数业务场景应该用 expireAfter 而非 weakKeys。
-
-**Q6：线上怀疑第三方 SDK 泄漏，怎么举证推动修复？**
-
-答：四步举证：①dump 引用链显示泄漏对象链头在 SDK 包内（Path to GC Roots 截图）；②检索该 SDK issue 列表与 changelog 是否已有同类问题与修复版本；③最小复现 demo：单独进程调用 SDK 同样路径，复现内存单调上涨（排除自家代码干扰）；④给出规避方案验证：升级到修复版/降级/替换实现后曲线恢复平稳。带着证据提 issue 或推动升级，比「我觉得是它的锅」有效得多。
+- **Q1 有 GC 为何还泄漏？** 泄漏对象「可达但无用」，强引用链不断 GC 不回收（§4.1、§4.3）。追问：GC Roots 可达者永不回收；intern 字符串是 StringTable 弱引用、无强引用可 GC，不跟随 ClassLoader。
+- **Q2 不重启怎么判断泄漏？** FGC 后老年代不回落、直方图 Top 类单调涨、Arthas 读嫌疑缓存 size，三者互证（§4.2、§4.5）。追问 dump 太大：服务端 MAT headless 只下报告、JFR OldObjectSample、gzip 分块（hprof 压缩比约 3~5 倍）。
+- **Q3 ThreadLocal 为何泄漏？** Entry key 弱引用、value 强引用，线程池长命则 stale value 堆积，finally 里 remove（§4.3）。追问：InheritableThreadLocal 只在建线程时拷贝，池复用会拿到残留值，上下文传递用 TTL 并 wrap。
+- **Q4 浅堆 vs 深堆？** retained=回收它能连带释放总量，泄漏以 retained 为准；支配=X 在 Y 的所有可达路径上（§4.4）。
+- **Q5 Caffeine 为何防缓存泄漏、坑在哪？** 容量上限+W-TinyLFU+过期把风险收敛为配置；坑在 weigher 恒 0、loading 击穿、监控条目数（§4.3）。追问：weakKeys 改用身份相等，语义大变，多数场景用 expireAfter。
+- **Q6 怀疑第三方 SDK 泄漏怎么举证？** dump 引用链链头在 SDK 包内→查其 issue/changelog→最小复现 demo→升级/替换后曲线恢复，四步带证据推动。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |

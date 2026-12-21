@@ -5,6 +5,8 @@
 >
 > **适用人群**：1 年以上 Java 后端工程师；对 JVM 有基本概念（堆/栈/GC 名词），但遇到线上问题不知道从哪下手，或知道工具却讲不清原理的工程师。
 >
+> **权威源声明**：本手册为 JVM 生产排查的**事实权威源**——命令、参数、默认值与版本事实以本手册为准（版本事实核实记录见 [13 章附录](13-appendix-references.md)）；面试答题框架与系统化复习见姊妹库 [java-interview-prep 第 33 章](https://github.com/regding/java-interview-prep/blob/main/33-jvm-production-troubleshooting.md)，两库说法不一致时以本手册为准并欢迎按勘误规范反馈。
+>
 > **版本口径**：徽章中的 JDK 8/11/17/21/25 是正文主讲的 LTS 基线；JDK 26/27 的默认变化（如 JDK 27 全环境默认 G1）单列在 [13 章附录](13-appendix-references.md)，每章章首亦有主讲版本与核实日期。
 
 ---
@@ -106,30 +108,30 @@ flowchart TD
 
 | 文件 | 行数 | 状态 |
 |------|------|------|
-| README.md | 175 | ✅ 完成|
-| 00-quick-index.md | 212 | ✅ 完成（含 5 张决策流程图）|
-| 01-methodology-toolbox.md | 327 | ✅ 完成|
-| 02-memory-regions.md | 243 | ✅ 完成|
-| 03-oom-scenarios.md | 302 | ✅ 完成|
-| 04-memory-leak.md | 188 | ✅ 完成|
-| 05-gc-fundamentals.md | 236 | ✅ 完成|
-| 06-gc-tuning.md | 258 | ✅ 完成|
-| 07-cpu-hot.md | 206 | ✅ 完成|
-| 08-thread-lock.md | 308 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
-| 09-classloading-metaspace.md | 206 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
-| 10-offheap-container.md | 252 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
+| README.md | 177 | ✅ 完成|
+| 00-quick-index.md | 214 | ✅ 完成（含 5 张决策流程图）|
+| 01-methodology-toolbox.md | 308 | ✅ 完成|
+| 02-memory-regions.md | 227 | ✅ 完成|
+| 03-oom-scenarios.md | 286 | ✅ 完成|
+| 04-memory-leak.md | 172 | ✅ 完成|
+| 05-gc-fundamentals.md | 220 | ✅ 完成|
+| 06-gc-tuning.md | 242 | ✅ 完成|
+| 07-cpu-hot.md | 190 | ✅ 完成|
+| 08-thread-lock.md | 289 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
+| 09-classloading-metaspace.md | 193 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
+| 10-offheap-container.md | 239 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
 | 11-production-cases.md | 186 | ✅ 完成（10 个典型故障场景+方法论）|
-| 12-jvm-flags.md | 178 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
+| 12-jvm-flags.md | 165 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
 | 13-appendix-references.md | 98 | ✅ 完成（联网核实版本事实+来源索引）|
-| 合并版完整文件 | 3313 | ✅ 已生成|
+| 合并版完整文件 | 3144 | ✅ 已生成|
 
-全库章节合计 **3,200 行**（14 章，README 175 行，合并版 3313 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+全库章节合计 **3,029 行**（14 章，README 177 行，合并版 3144 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
 
 ---
 
 ## 姊妹库
 
-- [java-interview-prep](https://github.com/regding/java-interview-prep)：Java 后端资深工程师/架构师面试复习宝典（34 章）。本手册是生产排查的事实权威源；面试答题框架与系统化复习见姊妹库。
+- [java-interview-prep](https://github.com/regding/java-interview-prep)：Java 后端资深工程师/架构师面试复习宝典（34 章）。分工：**本手册为 JVM 生产排查事实权威源**（命令/参数/默认值/版本事实以此为准）；面试答题框架见姊妹库 [第 33 章 · JVM 生产排查实战](https://github.com/regding/java-interview-prep/blob/main/33-jvm-production-troubleshooting.md)，该章只保留答题结构并回链本手册，不再复制维护同一批事实。
 
 ---
 
@@ -146,6 +148,8 @@ flowchart TD
 > 主讲版本：JDK 8/11/17/21/25（命令差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **本章定位**：整本手册的入口。线上出问题时，从这里按症状找到「第一反应动作」和对应章节。
+>
+> **权威源声明**：本手册为 JVM 生产排查的事实权威源，命令、参数与默认值以本手册为准；面试答题框架见姊妹库 [java-interview-prep 第 33 章](https://github.com/regding/java-interview-prep/blob/main/33-jvm-production-troubleshooting.md)。
 >
 > **📌 30 秒速览**
 > 1. 先止血再查根因：能重启的先重启/摘流量，保住现场（堆 dump + GC 日志 + 线程 dump）再动。
@@ -617,36 +621,17 @@ asprof start $PID && sleep 30 && asprof stop -f /tmp/cpu.html $PID
 
 ## 面试题精选（含追问）
 
-**Q1：线上服务突然大量超时，你的排查顺序是什么？（追问：如果所有工具都显示正常呢？）**
+> 本节只给答题骨架，原理与命令细节见正文对应节；面试答题框架见姊妹库 33 章。
 
-答：按四步法走：①保现场（jstack 三连拍 + GC 日志备份 + 确认 OOM dump 配置）；②定症状：看监控区分是全部接口超时还是个别接口、错误是超时还是拒绝、RT 分布是整体抬升还是长尾；③缩范围：jstack 看线程大面积状态——大量 WAITING 在连接池获取则查下游连接池配置与下游健康度，BLOCKED 在业务锁则分析锁持有者，RUNNABLE 但 CPU 低则在 IO 等待，查网络与存储；④验根因：临时扩容或重启止血，观察修复后指标。追问答案：所有工具显示「正常」通常意味着问题不在 JVM 层而在更底层——网络丢包重传（ss -i 看 retrans）、DNS、磁盘 IO await、宿主机资源争抢或时钟漂移影响超时计算；也可能是周期性毛刺没被抓到，此时上 JFR 常驻 + 持续 tcpdump 等下一次发生。
-
-**Q2：jstack 抓了三次，每次线程都在 RUNNABLE，怎么继续？（追问：什么时候必须用 async-profiler？）**
-
-答：RUNNABLE 不等于真在跑 CPU——可能是 socketRead0 等 native 方法阻塞（仍标记 RUNNABLE）。先看栈顶：如果是 `socketRead0`/`epollWait`，是在等网络，顺着业务链路查下游；如果是纯业务方法且 top -Hp 显示对应线程确实烧 CPU，说明热点在变，三次采样恰好都错过。追问：当热点方法执行时间 < 采样间隔、或热点极度分散（几百个方法各占一点）、或需要精确到「分配热点/锁等待」这类非 CPU 维度时，jstack 快照法失效，必须用 async-profiler 这类持续采样的 profiler，用上万次样本的统计显著性代替单帧快照。
-
-**Q3：为什么说 jcmd 可以替代 jmap/jstack/jinfo？（追问：有什么是 jmap 能做而 jcmd 不能的？）**
-
-答：jcmd 把诊断子命令统一到一个入口：Thread.print≈jstack、GC.heap_dump≈jmap -dump、VM.flags≈jinfo -flags、GC.class_histogram≈jmap -histo，而且基于 attach 机制实现更稳，还额外提供 NMT/JFR/Compiler 等新能力，官方文档也以 jcmd 为推荐入口。追问：`jmap -histo`（不带 :live）与 `jcmd $PID GC.class_histogram -all` 都可以不触发 Full GC 地查看包含垃圾对象的直方图（默认 live 才触发）；查 F-Queue 两者都有——`jmap -finalizerinfo` 与 `jcmd $PID GC.finalizer_info`（官方清单明确列出），但 finalize 机制已随 JDK18（JEP 421）废弃，新代码不应依赖。
-
-**Q4：生产环境能不能开 JFR？开销多大？（追问：settings=profile 和 default 有什么区别？）**
-
-答：可以。JFR 设计目标就是常态开启，profile 档位实测开销约 1%（default 档更低但事件少），相比出事时「无数据可查」的损失完全值得——生产基线建议 default 档常驻 + dumponexit，怀疑泄漏时按需叠加 path-to-gc-roots=true，需要更深事件再动态叠 profile。追问：profile 档提高采样频率（方法采样 10ms→1ms 间隔等）并开启更多事件（分配采样、锁事件），default 档只记录基础事件适合永久常驻；折中方案是 default 常驻 + 出问题时动态 `JFR.start settings=profile` 叠加一段深度记录。
-
-**Q5：Arthas 的 watch 和 trace 有什么区别？各适合什么场景？（追问：为什么 watch 大流量接口危险？）**
-
-答：watch 观察单方法的入参/返回值/异常，适合「这次调用到底传了什么/返回了什么」的数据面问题；trace 输出方法内部整条调用链每层的耗时，适合「这一秒花在哪」的性能面问题。场景：接口偶现脏数据 → watch 入参；接口 RT 抖动 → trace 找慢在哪一层。追问：watch 会对每次匹配调用做表达式求值并可能拷贝大对象（-x 深度展开嵌套对象），QPS 高时 CPU 和内存开销被放大数千倍，且结果写入环形缓冲也可能撑大堆——所以必须加条件（`#cost>200`）或缩小匹配（只 match 特定参数），并在低峰操作。
-
-**Q6：MAT 的支配树和普通对象直方图有什么本质区别？**
-
-答：直方图按「浅堆」（对象自身大小）聚合计数，回答「哪类对象个数多」；支配树按「支配关系」组织——X 支配 Y 表示所有引用 Y 的路径都必须经过 X，因此 X 的 retained size（被支配对象的深堆总和）才是「删掉 X 真正能释放多少」。泄漏分析必须看 retained：一个 HashMap 占浅堆很小，但它支配了几 GB 的 entry 数组，直方图上看不出它是元凶，支配树一眼可见。这也是为什么 Leak Suspects 报告以支配关系为核心算法。
-
-**Q7：止血和根因冲突时怎么办？举一个真实权衡例子。**
-
-答：止血永远优先，但要留下最小证据集（jstack+GC 日志+dump 配置）。例：大促前夜发现老年代缓慢上涨疑似泄漏，根治需要 dump 几十 GB 堆并离线分析数天——立即决策：摘掉一台流量最小的实例专门做 dump（牺牲一台换证据），其余实例调大堆 + 提前滚动重启计划顶过大促；大促后再回台面分析根因。原则：「用空间换时间」的临时参数允许上线（标注回滚时间点），但禁止无证据的重启循环掩盖问题。
+- **Q1 线上大量超时排查顺序？** 保现场→定症状→缩范围→验根因四步法（§1.1）。追问「工具都正常」：问题多半在 JVM 之下（网络重传 `ss -i`、DNS、磁盘 await、宿主机争抢、时钟漂移），或毛刺没抓到——上 JFR 常驻等复现。
+- **Q2 jstack 三次都在 RUNNABLE 怎么继续？** 先看栈顶：`socketRead0`/`epollWait` 是等网络，纯业务方法且 top 显示烧 CPU 是热点在变（§1.3、07 章）。追问：热点短于采样间隔、极分散或要看分配/锁维度时快照法失效，必须 async-profiler 持续采样（§1.8）。
+- **Q3 jcmd 为何替代 jmap/jstack/jinfo？** 统一入口且能力更全（§1.3）。追问：`GC.class_histogram -all` 与 `jmap -histo` 都可不触发 FGC；F-Queue 两者都有（`GC.finalizer_info`），但 finalize 已于 JDK 18（JEP 421）废弃。
+- **Q4 生产能开 JFR 吗？** 能，default 档常驻、profile 档开销约 1% 按需叠加（§1.5）。追问：profile 采样更密（方法采样约 10ms→1ms）、事件更多。
+- **Q5 Arthas watch 与 trace 区别？** watch 看单方法入参/返回值（数据面），trace 看调用链耗时（性能面）（§1.6）。追问：watch 对每次匹配求值、可能拷贝大对象，高 QPS 必须加条件（如 `#cost>200`）并低峰操作。
+- **Q6 MAT 支配树 vs 直方图？** 直方图按浅堆聚合，支配树 retained size 才是「删掉它能释放多少」，泄漏分析以 retained 为准（§1.7、04 §4.4）。
+- **Q7 止血与根因冲突？** 止血优先但留最小证据集（jstack+GC 日志+dump 配置）；例：疑似泄漏时摘一台小流量实例专做 dump、其余调大堆顶过大促，事后再分析。禁止无证据重启循环掩盖问题。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -865,32 +850,16 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 
 ## 面试题精选（含追问）
 
-**Q1：JDK 8 为什么用元空间替换永久代？（追问：移除后类卸载的条件变了吗？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：永久代大小受 -XX:MaxPermSize 固定上限约束且调优困难，与堆 GC 耦合（FGC 才回收），字符串常量池在 JDK 7 已先行移入堆；HotSpot 与 JRockit 合并后统一采用 JRockit 的设计，把类元数据放到本地内存（JEP 122），上限就是物理内存，OOM 风险从「固定墙」变成「可观测的水位」。追问：卸载条件本质不变——类加载器存活则其加载的所有类不可卸载，元空间同样只在 ClassLoader 被 GC 后由 GC 清理其元数据；变化的是触发时机，元空间有独立的 high-water-mark 扩容触发 FGC 的机制，不再单纯依赖老年代 FGC。
-
-**Q2：一个对象到底多大？怎么估算一个 HashMap<String, Integer> 放 100 万 entry 的内存？（追问：为什么深堆可能远大于浅堆之和？）**
-
-答：64 位开启压缩指针（默认）下：对象头 12 字节 + 实例数据对齐到 8 字节。HashMap 本身约 48B；table 数组头 16B + 8×容量 B（容量按 2^n 自动扩容，100 万 entry 需要 capacity 2097152 ≈ 16MB）；每个 Node 约 32B×100 万 = 32MB；Integer 缓存外每个 16B；String key 每个约 24B + char[]/byte[]（JDK9+ compact strings 为 byte[]）24B+内容。逐项相加（table 16MB + Node 32MB + Integer 16MB + String 24MB + byte[] 24MB）已达 ≈112MB，故粗算 110~120MB 起；key 内容字节还要另加，长 key 只会更大。追问：retained size 计入「只能经由该对象到达」的所有下游对象，支配树中根节点 retained 可达整个连通域；浅堆只算自身，因此支配节点（如缓存 Map）深堆远大于浅堆，MAT 支配树正是利用这一点找「真凶」。
-
-**Q3：为什么有了 TLAB 还会有分配竞争？什么时候对象不走 TLAB？（追问：JFR 里大量 outside TLAB 事件说明什么？）**
-
-答：TLAB 是 Eden 内线程私有序列，分配只需 bump 指针，无竞争。不走 TLAB 的情形：①对象大于当前 TLAB 剩余空间且大于 TLAB 浪费上限 → 直接在 Eden 共享区慢速分配（CAS）；②大对象超过 TLAB 尺寸上限甚至超过 Eden 可容纳尺寸 → 直入老年代或 humongous。追问：outside TLAB 事件集中出现说明存在大对象高频分配或某线程分配速率畸高——典型如序列化缓冲、批量查询结果集、byte[] 拷贝链路，此时用 JFR 的 allocation 采样定位调用栈即可锁定代码。
-
-**Q4：栈帧里都有什么？局部变量表过大有什么影响？（追问：StackOverflowError 和 unable to create new native thread 的区别？）**
-
-答：栈帧含局部变量表、操作数栈、动态链接、返回地址。局部变量表在编译期确定，方法参数与大数组索引等会加大槽位数量；递归深、单帧大的场景会更快耗尽 -Xss。追问：StackOverflowError 是单个线程的栈深度超限（-Xss 太小或递归失控），通常不影响其他线程；unable to create new native thread 是进程地址空间/OS 层面无法再建线程（ulimit、cgroup pids、内核 pid 上限、内存不足以映射栈），是系统级资源耗尽，处理方向完全不同（降线程数 vs 调 ulimit/cgroup），详见 03 章。
-
-**Q5：CodeCache 是干什么的？满了会发生什么？（追问：怎么预防？）**
-
-答：存 JIT（C1/C2）编译后的本地代码、stub 与内联缓存。满后 JVM **不会抛错**，而是停止后续编译并逐步退化为解释执行，性能断崖式下跌，日志只有少量 warning，极易误判为「业务变慢」。追问：预防三招：①保留分层编译（不要禁用 TieredCompilation）；②预留足够 ReservedCodeCacheSize（分层编译默认 240MB，万级类大应用适当上调）；③监控 code cache 水位，同时排查是否被 codecache 冲击型负载（海量小方法热编译）打爆，必要时用 -XX:-TieredCompilation 减半需求（牺牲峰值性能）。
-
-**Q6：直接内存属于运行时数据区吗？JVM 会管理它吗？（追问：为什么 NIO 要用它？）**
-
-答：《Java 虚拟机规范》定义的运行时数据区不含直接内存，它属于 NIO 引入的「堆外扩展」，受 `-XX:MaxDirectMemorySize` 约束。JVM 部分托管：DirectByteBuffer 通过 Cleaner 在 GC 时回收关联的 native 内存（公开 API 无显式 release，`ByteBuffer.clear()` 只重置 position/limit、不释放 native 内存；确需显式释放只能走 `Unsafe.invokeCleaner` 等内部 API），但如果 Buffer 对象本身被引用长期持有，native 内存就一直不释放——GC 看不到它的压力，只有 RSS 在涨。追问：避免堆外→堆内的双向拷贝（socket 写出堆内 byte[] 需先拷到临时直接内存），零拷贝语义下性能更高；代价是要自己管理生命周期，泄漏后 NMT/pmap 才能看到，比堆内难排查得多，详见 10 章。
+- **Q1 JDK 8 为何元空间替永久代？** 类元数据入本地内存（JEP 122），摆脱 MaxPermSize 固定墙与堆 GC 耦合（§2.1、09 §9.2）。追问：类卸载条件不变（ClassLoader 不可达才卸），元空间有 high-water-mark 触发 FGC 机制。
+- **Q2 对象多大？HashMap 100 万 entry 估算？** 压缩指针下对象头 12B、对齐 8B；逐项粗算 table≈16MB+Node≈32MB+Integer≈16MB+String/byte[]≈48MB，约 110~120MB 起、key 内容另加（§2.3）。追问：retained 计入仅经该对象可达的全部下游，支配节点深堆远大于浅堆（04 §4.4）。
+- **Q3 有 TLAB 为何还有分配竞争？** 大对象超 TLAB 剩余/上限走 Eden 共享区 CAS 或直入老年代/humongous（§2.3）。追问：JFR outside TLAB 集中出现=大对象高频分配，用 allocation 采样定位调用栈。
+- **Q4 栈帧里有什么？** 局部变量表、操作数栈、动态链接、返回地址；单帧大/递归深更快耗尽 -Xss（§2.1）。追问：StackOverflowError 是单线程栈深超限，unable to create new native thread 是 OS 资源耗尽，处理方向不同（03 §3.5）。
+- **Q5 CodeCache 满了会怎样？** 不抛错，停编译退化解释执行、性能断崖（§2.1）。追问预防：保留分层编译、ReservedCodeCacheSize 给足（分层默认 240MB）、监控水位。
+- **Q6 直接内存属运行时数据区吗？** 不属规范定义的数据区，受 MaxDirectMemorySize 约束、Cleaner 兜底回收（§2.1、10 章）；`ByteBuffer.clear()` 不释放 native 内存。追问：NIO 用它免堆内外拷贝，代价是生命周期自管。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -1165,32 +1134,16 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 
 ## 面试题精选（含追问）
 
-**Q1：七种 OOM 分别是什么？哪些调堆有用哪些没用？**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：heap space（堆满）、GC overhead limit（堆空转前兆）——调堆可能缓解容量型，泄漏型无效；Metaspace 与 Compressed class space（类元数据）——调各自上限或修动态类生成，调堆无用；unable to create new native thread——查线程数与 ulimit/cgroup，与堆无关；Direct buffer memory——调 MaxDirectMemorySize 或修 ByteBuf 释放；Requested array size exceeds VM limit——纯代码 bug，任何参数都救不了。以上七种之外，mmap failed 属 native 申请失败、signal 类属 JVM crash（按 §3.9 的 hs_err + Problematic frame 处理），都不是 OOM 后缀。口诀：先读后缀再定器官，堆外类（thread/direct/native）调堆全是徒劳。
-
-**Q2：HeapDumpOnOutOfMemoryError 的 dump 为什么有时拿不到？（追问：ExitOnOutOfMemoryError 和 CrashOnOutOfMemoryError 选哪个？）**
-
-答：三种情况拿不到：①OOM 发生在 native 申请路径（thread/direct 类），JVM 直接失败没走到 dump 逻辑；②磁盘不够或 HeapDumpPath 不可写；③多个线程连环 OOM 时 dump 竞争或被运维脚本抢先 kill -9。追问：容器环境选 Exit——它以退出码 3 干净退出（os::_exit(3)，不产 core/hs_err），K8s 按策略重建，可与 HeapDumpOnOutOfMemoryError 组合先落盘再退；Crash 则是 core dump（可能数十 GB）+ hs_err，适合需要 native 层证据的疑难杂症，平时开着容易撑爆节点磁盘。
-
-**Q3：线上 Groovy 脚本功能上线一周后 Metaspace 报警，怎么定位和根治？（追问：为什么每个脚本都会生成新类？）**
-
-答：定位三步：①jstat 看 M 列趋势确认持续上涨；②`jcmd GC.class_stats` 或 MAT 按 ClassLoader 分组，看到几百个 GroovyClassLoader 各挂一批 `ScriptXXXX` 类即实锤；③代码审计脚本执行入口。根治：脚本内容做哈希缓存，相同源码复用同一 CompiledClass；Loader 用完显式关闭并解除静态引用；给 MaxMetaspaceSize 设合理上限让问题尽早暴露而非拖到 OOM。追问：Groovy 每次编译都生成新的类名（Script1、Script2…）挂在新建的 GroovyClassLoader 下；类卸载要求 ClassLoader 整体不可达，只要有一个 Script 类还被引用，整个 loader 及其全部元数据都无法回收，于是每跑一次涨一块。
-
-**Q4：unable to create new native thread 时堆内存很充足，为什么？（追问：Xss 调小有什么副作用？）**
-
-答：因为线程创建消耗的是 OS 资源而非堆：每个线程要在进程地址空间映射一块栈（Xss 大小）+ 内核 task_struct 等；限制来自 max user processes/ulimit、cgroup pids.max、pid_max 或剩余可映射内存——堆空闲与此无关。追问：Xss 从 1M 降到 512k 可让同等限额下容纳翻倍线程，但栈变浅后深层递归、深调用链框架（AOP 层叠）更容易 StackOverflowError；正确姿势是先治理线程数（池化复用、虚拟线程），实在降不了再缩栈并压测验证最深栈深。
-
-**Q5：Netty 服务周期性 Direct buffer memory 报错但找不到 LEAK 日志，为什么？（追问：怎么在不升级的情况下增强检测？）**
-
-答：三个可能：①默认 SIMPLE 级别只抽样约 1%，低频泄漏大概率漏报；②泄漏发生在 Pooled allocator 的切片归还路径，检测器只在 GC 回收时才报告，间隔长；③报错可能是瞬时峰值超限（如大流量突刺批量分配），并非泄漏。追问：临时把 `-Dio.netty.leakDetection.level=advanced`（或 paranoid 于灰度实例）加上并保留 access record 输出，同时用 Arthas 在线查 `PlatformDependent.usedDirectMemory()` 观察水位斜率；若确认是突刺型，调大 MaxDirectMemorySize 并给写入侧加背压。
-
-**Q6：为什么说 GC overhead limit exceeded 是 heap space 的前兆而不是独立疾病？**
-
-答：触发条件是 GC 时间占比 >98% 且回收率 <2%，这描述的是「堆里几乎全是活对象」的状态——离真正的 heap space 只差一次分配。两者的 dump 高度相似，根因集也一致（泄漏或容量不足）。区别只是 JVM 在彻底失败前主动拉了个警报：此时介入成本最低（还能响应摘流量、dump），等 heap space 抛出时往往已伴随 FGC 风暴影响全链路。所以看到它应该按 heap space 的完整流程处理，而不是简单调参消音。
+- **Q1 七种 OOM 哪些调堆有用？** 先读后缀定器官：heap/GC overhead 调堆或可缓解容量型；Metaspace/CCS、thread、direct、array size 调堆无用（§3.1 分流表）。mmap failed 与 signal 类不是 OOM 后缀（§3.9）。
+- **Q2 HeapDumpOnOutOfMemoryError 为何有时拿不到？** native 路径 OOM、磁盘/路径不可写、连环 OOM 被抢先 kill（§3.2）。追问：容器选 ExitOnOutOfMemoryError（退出码 3 干净退出、可与 dump 组合），Crash 产 core+hs_err 只适合疑难 native 证据。
+- **Q3 Groovy 上线一周 Metaspace 报警？** jstat M 趋势→MAT/类统计看 GroovyClassLoader 与 Script 类数→脚本哈希缓存、Loader 用完关闭、MaxMetaspaceSize 封顶（§3.3、09 §9.3）。追问：每次编译生成新类挂新 Loader，Loader 不可达才整体回收。
+- **Q4 unable to create new native thread 时堆很充足为何？** 线程耗 OS 资源（栈映射+task_struct），限于 ulimit/cgroup pids/pid_max，与堆无关（§3.5）。追问：Xss 调小容纳更多线程但更易 StackOverflow，先治理线程数再缩栈并压测。
+- **Q5 Netty Direct buffer 报错却无 LEAK 日志？** SIMPLE 只抽样约 1%、检测在 GC 回收时才报、或只是瞬时峰值超限（§3.6、10 §10.5）。追问：临时升 advanced/paranoid（灰度）+ Arthas 查 usedDirectMemory 水位斜率；突刺型调上限+写入背压。
+- **Q6 GC overhead limit 为何是 heap space 前兆？** GC 占比 >98% 且回收 <2% 即「堆里几乎全是活对象」，按 heap space 全流程处理、勿调参消音（§3.7）。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -1352,32 +1305,16 @@ JFR 辅助：开启 OldObjectSample 事件（profile 档默认开）记录「长
 
 ## 面试题精选（含追问）
 
-**Q1：Java 有 GC 为什么还会内存泄漏？（追问：什么对象 GC 永远不会回收？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：GC 回收的前提是「不可达」，泄漏对象是「可达但无用」——静态集合、运行中的线程、加载器等仍持有强引用，可达性分析认为它们是活的。典型如 static Map 缓存只增不减、ThreadLocal 在线程池场景忘 remove。追问：只要从 GC Roots（线程栈、静态字段、JNI 全局引用、活跃的 ClassLoader 及其类）出发存在强引用链的对象永不回收；特殊的是 Class 对象本身——生命周期跟随其 ClassLoader，bootstrap 层的基本伴随 JVM 终身；而 intern 字符串在 StringTable 中是弱引用登记、无强引用即可被 GC，不跟随 ClassLoader（跟随加载器的是类常量池字面量）。
-
-**Q2：怎么在不重启服务的前提下判断是不是泄漏？（追问：dump 太大下载不动怎么办？）**
-
-答：三板斧：①jstat -gcutil 观察 FGC 后 O 列是否回落（连续多次 FGC 不落→高度怀疑）；②定时采样 jmap -histo（不带 live）Top20，看头部类的实例数是否单调上涨；③Arthas vmtool 直接读嫌疑缓存的 size 与抽样内容。三者互相印证即可定性，不必立刻 dump。追问：①服务器本地装 MAT headless 解析出 HTML 报告（ParseHeapDump.sh + suspects 配置）只下载报告；②jmap -histo 输出留存代替 dump；③JFR OldObjectSample 记录长寿对象分配栈，文件只有几十 MB；④确实要 dump 时用 gzip（hprof 压缩比约 3~5 倍）+ 分块传输。
-
-**Q3：ThreadLocal 为什么会导致泄漏？remove 之后呢？（追问：InheritableThreadLocal 在线程池里有什么坑？）**
-
-答：Thread 的 ThreadLocalMap 中 Entry 的 key 是弱引用、value 是强引用；key 被 GC 后 Entry 变 stale（key=null），但 value 仍被线程强引用无法回收，线程池线程长命则堆积。set 相同 ThreadLocal 会覆盖、remove 会清理该 Entry——所以规范是 finally 里 remove。另外 Map 自身在 set/get/remove 时有探测式清理（expungeStaleEntry）兜底，但不保证及时。追问：ITL 只在创建子线程时拷贝一次父线程的值；线程池线程是复用的，子任务拿到的是「上一个任务残留的值」而非当前调用方上下文——链路追踪/用户态传递场景必须用 TTL（TransmittableThreadLocal）并在提交时 wrap，否则既脏又漏。
-
-**Q4：MAT 里浅堆（Shallow）、深堆（Retained）的区别？为什么泄漏分析以 retained 为准？（追问：什么是支配关系？）**
-
-答：浅堆是对象自身占用的堆大小（含头与字段引用槽）；深堆是该对象的 retained size——若它被回收能连带释放的总大小，等于自身浅堆加所有「仅经由它可达」对象的深堆。泄漏分析关心「删谁能释放多少」，所以以 retained 为准。追问：X 支配 Y 指「Y 的所有可达路径都经过 X」；把支配关系建成树就是 Dominator Tree，根节点 retained≈整个堆。注意深堆之和可能大于浅堆之和（共享对象被计入多个支配节点时 MAT 会做精确去重计算），也可能远小于直觉（被更上游节点支配的下级不再重复计）。
-
-**Q5：Caffeine 缓存为什么能防住大部分缓存型泄漏？它自己的坑是什么？（追问：weakKeys 有什么副作用？）**
-
-答：强制 maximumSize/Weight 上限 + W-TinyLFU 淘汰策略 + expireAfter 写入/访问过期，容量天然封顶；相比手动 HashMap 它把「忘记删」的风险收敛为配置问题。坑：①weigher 设置不当会让权重恒 0 导致上限失效；②异步 loading 缓存击穿时要配 sync 构造；③监控命中率与条目数，防止上限本身设得过大变成合法的「慢泄漏」。追问：weakKeys 使 key 进入弱引用，比较时改用 ==（身份相等）而非 equals——自定义 key 类若重写过 equals/hashCode，weakKeys 下会出现「看似相同实则不同条目」的重复缓存，语义完全改变，多数业务场景应该用 expireAfter 而非 weakKeys。
-
-**Q6：线上怀疑第三方 SDK 泄漏，怎么举证推动修复？**
-
-答：四步举证：①dump 引用链显示泄漏对象链头在 SDK 包内（Path to GC Roots 截图）；②检索该 SDK issue 列表与 changelog 是否已有同类问题与修复版本；③最小复现 demo：单独进程调用 SDK 同样路径，复现内存单调上涨（排除自家代码干扰）；④给出规避方案验证：升级到修复版/降级/替换实现后曲线恢复平稳。带着证据提 issue 或推动升级，比「我觉得是它的锅」有效得多。
+- **Q1 有 GC 为何还泄漏？** 泄漏对象「可达但无用」，强引用链不断 GC 不回收（§4.1、§4.3）。追问：GC Roots 可达者永不回收；intern 字符串是 StringTable 弱引用、无强引用可 GC，不跟随 ClassLoader。
+- **Q2 不重启怎么判断泄漏？** FGC 后老年代不回落、直方图 Top 类单调涨、Arthas 读嫌疑缓存 size，三者互证（§4.2、§4.5）。追问 dump 太大：服务端 MAT headless 只下报告、JFR OldObjectSample、gzip 分块（hprof 压缩比约 3~5 倍）。
+- **Q3 ThreadLocal 为何泄漏？** Entry key 弱引用、value 强引用，线程池长命则 stale value 堆积，finally 里 remove（§4.3）。追问：InheritableThreadLocal 只在建线程时拷贝，池复用会拿到残留值，上下文传递用 TTL 并 wrap。
+- **Q4 浅堆 vs 深堆？** retained=回收它能连带释放总量，泄漏以 retained 为准；支配=X 在 Y 的所有可达路径上（§4.4）。
+- **Q5 Caffeine 为何防缓存泄漏、坑在哪？** 容量上限+W-TinyLFU+过期把风险收敛为配置；坑在 weigher 恒 0、loading 击穿、监控条目数（§4.3）。追问：weakKeys 改用身份相等，语义大变，多数场景用 expireAfter。
+- **Q6 怀疑第三方 SDK 泄漏怎么举证？** dump 引用链链头在 SDK 包内→查其 issue/changelog→最小复现 demo→升级/替换后曲线恢复，四步带证据推动。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -1585,32 +1522,16 @@ flowchart TD
 
 ## 面试题精选（含追问）
 
-**Q1：CMS 和 G1 的区别？为什么 CMS 被 G1 取代？（追问：CMS 的 concurrent mode failure 是什么？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：算法层面 CMS 是纯标记-清除（碎片累积），G1 是 Region 化的标记-整理（Region 间复制，无碎片）；范围层面 CMS 只管老年代（配 ParNew），G1 整堆管理；停顿控制上 CMS 只能被动接受，G1 有停顿预测模型主动挑选 CSet 凑预算；工程层面 G1 的 SATB 重标记比 CMS 增量更新的 rescan 更稳，RSet 让增量回收成为可能。取代原因还包括 CMS 维护成本高（JEP 291 弃用理由：历史包袱重、新特性无法受益）。追问：并发回收速度赶不上老年代填充（预留空间耗尽）触发 concurrent mode failure，退化为单线程 Serial Old Full GC，停顿秒级——预防手段是合理调 `-XX:CMSInitiatingOccupancyFraction` 触发阈值并留足老年代余量（⚠️ CMS 已于 JDK14 移除，相关 flag 在现代 JDK 上是 Unrecognized VM option、写进启动参数 JVM 起不来；此条仅适用于 JDK8 存量）。
-
-**Q2：什么是三色标记？SATB 和增量更新的本质差异？（追问：为什么 G1 选 SATB？）**
-
-答：三色是把对象分为未访问(白)/已访问未扫完(灰)/已扫完(黑)的标记抽象；并发标记下若「黑新增到白的引用」与「灰到白的引用全断」同时发生，白对象会被漏标误杀。增量更新破坏条件一（黑挂白时把黑重新变灰，CMS 用），SATB 破坏条件二（删除引用时按标记开始时的快照视存活，G1/Shenandoah 用）。追问：SATB 的重标记只需处理快照期间的引用删除记录，工作量小且稳定；增量更新要重新扫描所有变黑的节点，最终标记时长不可控——对追求停顿可预测的 G1 来说 SATB 是必然选择，代价是产生浮动垃圾（本轮多标，下轮回收，不影响正确性）。
-
-**Q3：安全点是什么？为什么会有「GC 日志正常但服务还是卡了一下」？（追问：怎么定位到不了安全点的线程？）**
-
-答：安全点是线程可以暂停下来让 JVM 枚举引用的特定位置；只有全体线程都到达安全点，STW 操作才能开始。「GC 正常却卡顿」的经典原因就是 Reaching Safepoint 时间长——某线程在计数型大循环/大数组操作里长时间不经过安全点，其他线程全部挂着等它。追问：加 `-Xlog:safepoint`（JDK9+；JDK8 为 `-XX:+PrintSafepointStatistics`，该参数 JDK11 废弃、后续移除，不要带进新 JDK 启动参数）看每次停顿的 spin/block 分解，walk 高=有线程晚到；再用 JFR 的 Safepoint Begin/End 事件对齐线程 dump 找到那个还在 RUNNABLE 干活的线程；根治是拆解超长循环（编译器会在 counted loop 插安全点，某些 int 计数循环优化后反而不插，JDK10 loop strip mining 已缓解）。
-
-**Q4：G1 的 Humongous 对象为什么是问题之源？怎么治理？（追问：G1HeapRegionSize 怎么定？）**
-
-答：≥Region 一半的对象走 humongous 通道：①占用连续 Region 且逻辑属老年代，年轻代回收碰不到它；②分配时可能触发并发标记提前启动（IHOP 抢占）；③大量中等偏大的对象把 Region 打碎，CSet 选择余地变小，停顿预测失准；④回收依赖并发周期，清理不及时就会 to-space exhausted。治理：排查大分配来源（JFR allocation 事件/火焰图）、业务侧切片化传输、必要时调大 RegionSize 让对象不再过半。追问：G1 自动把平均堆大小切 2048 份取 2 的幂（如 32G 堆≈16M Region）；显式设置原则是 **Region > 2×最大常规对象**——对象 ≥Region/2 即 humongous，所以业务峰值对象 4MB 应设 16M Region（设 8M 时 4MB 恰为一半、仍是 humongous）；RegionSize 须 2 的幂、1–32M 且改后需重启。设太大浪费空间、Region 数减少影响并行度，一般保持自动 + 治理大对象。
-
-**Q5：ZGC 为什么能把停顿做到亚毫秒且和堆大小无关？（追问：分代 ZGC 解决什么问题？）**
-
-答：三个支柱：①着色指针把 GC 元数据内嵌指针，状态判断 O(1)；②读屏障+自愈让「访问被搬移对象」的用户线程自己完成引用修复，无需停下来等 GC；③几乎所有重活（标记、搬迁、重映射）都与用户线程并发，STW 只剩根节点扫描的小窗口，而这个窗口随根集合而非堆大小增长——所以 TB 级堆照样亚毫秒。追问：非分代 ZGC 对绝大多数「朝生夕死」的对象也做全堆标记，标记成本高、吞吐损失明显（这也是它长期不如 G1 普及的主因）；JDK21 的 JEP 439 引入分代支持（须显式 `-XX:+ZGenerational`，JDK23 起默认、JDK24 移除非分代），年轻代独立快速回收，吞吐损失大幅收敛。
-
-**Q6：吞吐量优先和延迟优先怎么量化取舍？（追问：给出你选 G1 参数的第一组基线。）**
-
-答：吞吐=应用时间/(应用时间+GC时间)，延迟=单次停顿与尾延迟分布。二者结构性冲突：并发收集器用更多 CPU 换停顿（总吞吐下降但响应变好）。量化方法：从 SLA 反推——接口 P99 要求 100ms 时，单次 GC 停顿预算不能超过其零头（如 50ms）；批处理任务则看总完成时间，Parallel 的 STW 频率虽高但每次利用率最高。追问：G1 起步基线：MaxGCPauseMillis=200（先保守，观察真实分布再收紧）、堆 Xms=Xmx 防伸缩抖动、InitiatingHeapOccupancyPercent 保持自适应（JDK9+ 默认随停顿目标动态调整）、开启 `-Xlog:gc*,gc+heap=debug` 观察真实停顿构成后再迭代。
+- **Q1 CMS 与 G1 区别、为何被取代？** 标记-清除碎片 vs Region 化整理、只管老年代 vs 整堆、无停顿预测 vs 预测模型（§5.4、§5.5）。追问 concurrent mode failure：并发回收赶不上填充退化 Serial Old FGC；⚠️ CMS 已于 JDK 14 移除，相关 flag 现代 JDK 写了起不来，仅 JDK 8 存量适用。
+- **Q2 三色标记、SATB vs 增量更新？** 漏标需「黑挂白+灰断白」同现；增量更新破坏前者（CMS），SATB 破坏后者（G1/Shenandoah）（§5.2）。追问：SATB 重标记只处理删除记录、时长可控，代价是浮动垃圾。
+- **Q3 安全点是什么、GC 正常却卡一下？** 全体线程到安全点 STW 才开始，Reaching Safepoint 长即卡顿（§5.3）。追问定位：`-Xlog:safepoint`（JDK9+）看分解+JFR Safepoint 事件对齐线程 dump；根治拆超长循环。
+- **Q4 Humongous 为何是问题之源？** ≥Region 一半走连续 Region、属老年代、可能抢占并发标记、打碎 Region（§5.5）。追问 RegionSize：原则 Region > 2×最大常规对象（4MB 对象设 16M，设 8M 仍 humongous），2 的幂 1–32M、改后重启，一般保持自动。
+- **Q5 ZGC 为何亚毫秒且与堆大小无关？** 着色指针+读屏障自愈+几乎全并发，STW 只剩根扫描（§5.6）。追问分代 ZGC：治非分代全堆标记吞吐损失，JDK21 须显式 `-XX:+ZGenerational`、23 起默认、24 移除非分代。
+- **Q6 吞吐 vs 延迟怎么量化？** 从 SLA 反推停顿预算，批处理看总时长（§5.7）。追问 G1 基线：MaxGCPauseMillis=200 起步、Xms=Xmx、IHOP 保持自适应、开统一 GC 日志观察后再迭代。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -1840,32 +1761,16 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 
 ## 面试题精选（含追问）
 
-**Q1：线上 YGC 每分钟 30 次，怎么优化？（追问：为什么加大新生代后 YGC 反而变慢了？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：三步走：①jstat -gcutil 算分配速率=Eden÷间隔，判断是流量合理增长还是异常热点；②异常热点用 JFR Allocation 采样/火焰图锁定代码（常见：循环拼串、重复 Pattern.compile、反复 new ObjectMapper）；③治理后仍高则加大 Eden 减少频率，同时盯单次 YGC 停顿是否可接受。追问：新生代变大后需要复制的存活对象可能没变多，但扫描范围与卡表维护变大，且 Survivor 同比变大后对象在 Survivor 间来回复制次数增多——若大部分对象其实活不过一轮，更大的新生代只是把同样的复制成本攒到一次做，表现为频率降了但单次更慢；正确目标是「频率×单次成本」最小化，不是单一指标最优。
-
-**Q2：FGC 频繁但 dump 显示没有明显泄漏大户，可能是什么？（追问：DisableExplicitGC 有什么风险？）**
-
-答：五个方向逐一排除：①元空间触顶连带 FGC（jstat M 列）；②System.gc() 显式调用（RMI 定时任务/JNI 库/业务代码），gc log cause 字段直接可见；③提前晋升——Survivor 太小或动态年龄判定导致年轻代存活大量涌入老年代，特征是 YGC 后 O 列跳升明显；④堆容量确实不足（流量涨了），FGC 后能回落但水位整体抬升；⑤碎片化（CMS 时代）或 G1 humongous 占用导致「看着满」。追问：风险在于 NIO 的 Bits.reserveMemory 在直接内存超限时靠主动 System.gc() 触发 Cleaner 回收堆壳；禁掉后该路径失效，Direct buffer memory OOM 概率大增——必须配合充足的 MaxDirectMemorySize 并排查调用方。
-
-**Q3：G1 出现 to-space exhausted 怎么处理？（追问：G1ReservePercent 为什么能预防？）**
-
-答：含义是疏散（evacuation）时预留空间耗尽，本次 Young/Mixed GC 升级为 Full GC（历史上退化为串行）。处理顺序：①查 humongous 是否泛滥（连续 Region 吃掉预留），治理大对象；②看并发标记是否滞后于晋升——降低分配速率或提前启动并发周期；③上调 G1ReservePercent（默认 10%）扩大预留。追问：G1 的疏散是「先拷到新 Region 再释放旧的」，必须持有目标空间；ReservePercent 就是从堆里划出的应急缓冲池，to-space exhausted 本质是这块空间+自由 Region 同时枯竭——扩大它等于给洪峰留泄洪区，代价是常态可用堆变小，需权衡。
-
-**Q4：怎么从日志判断「停顿是 GC 引起的」还是「别的原因卡顿」？（追问：安全点日志怎么看？）**
-
-答：对齐三个时间轴：应用慢请求时间戳、GC 停顿区间、STW 总时长（含非 GC STW）。GC 停顿解释不了的长尾就是别的 STW：安全点等待、偏向锁批量撤销、类加载/反优化。追问：JDK9+ 用 `-Xlog:safepoint` 看安全点停顿分解；GC cause 在 `-Xlog:gc` 行括号里直接可见；JFR 的 `jdk.SafepointBegin`/`jdk.SafepointWait` 事件可视化更直观，对长等待时段的线程栈快照一抓一个准。
-
-**Q5：给出你接手一个新服务的 GC 配置基线与观察指标。（追问：什么时候考虑升级 JDK 版本而不是继续调参？）**
-
-答：基线：Xms=Xmx（防伸缩抖动）、G1 默认收集器 + MaxGCPauseMillis=200、开统一 GC 日志轮转、HeapDumpOnOutOfMemoryError 兜底、容器按 12 章 MaxRAMPercentage 基线。观察一周后按症状迭代：分配率高→治理热点；Mixed 长→humongous 治理；YGC 频繁→Eden 校准。指标：停顿分布（P99/P999）、YGC 间隔、晋升速率、FGC 归因分布、总 STW 占比。追问：三类信号时升级优于调参：①需要的特性只在新版存在（分代 ZGC、虚拟线程）；②当前版本有已知 GC bug 且修复在新版；③同硬件新版基准性能显著更高。升级前压测回归，重点验证停顿分布而非吞吐均值。
-
-**Q6：为什么 ZGC 推荐堆给到工作集 2~3 倍？（追问：这和它的并发整理机制有什么关系？）**
-
-答：ZGC 几乎全程并发，整理期间新旧两份对象共存（搬迁未完成时原位置与新位置都占内存），加上浮动垃圾与标记期间的新分配，瞬时峰值占用可达工作集两倍以上；堆不足会触发分配停顿（Allocation Stall）反而伤延迟。追问：读屏障自愈机制允许用户线程读到「已搬迁但引用未更新」的对象并当场修复，这要求搬迁采取「先复制后清源」的乐观策略——空间冗余正是这个策略的安全边际；G1 的疏散同理但以 Region 粒度控制节奏，ZGC 粒度更细所以对余量更宽容，但底线同样是不能没有余量。
+- **Q1 YGC 每分钟 30 次怎么优化？** 先算分配速率分清流量增长还是异常热点，热点用 JFR/火焰图锁定，再校准 Eden（§6.2）。追问加大新生代 YGC 变慢：扫描/卡表与 Survivor 复制成本上升，目标是「频率×单次成本」最小。
+- **Q2 FGC 频繁但无泄漏大户？** 逐一排除元空间触顶、System.gc()、提前晋升、容量不足、humongous/碎片（§6.3）。追问 DisableExplicitGC 风险：断 DirectByteBuffer 的 System.gc() 兜底，权威讲解见 10 §10.2/12 §12.4。
+- **Q3 G1 to-space exhausted 怎么处理？** 疏散预留耗尽升级 FGC；治 humongous、并发标记滞后、上调 G1ReservePercent（默认 10%）（§6.5）。追问：ReservePercent 是疏散应急缓冲，扩大它以常态可用堆变小为代价。
+- **Q4 停顿是 GC 还是别的卡顿？** 对齐慢请求、GC 停顿、STW 总时长三时间轴，解释不了的长尾查安全点/偏向锁撤销/反优化（§6.4）。追问：`-Xlog:safepoint` + JFR `jdk.SafepointBegin/Wait`，cause 在 `-Xlog:gc` 行括号里。
+- **Q5 新服务 GC 基线与指标？** Xms=Xmx、G1+MaxGCPauseMillis=200、GC 日志轮转、OOM dump、容器基线见 12 章；指标看停顿分位数/YGC 间隔/晋升速率/FGC 归因（§6.1、§6.7）。追问升级 JDK 信号：需新特性、已知 GC bug 修复在新版、同硬件基准显著更高，升级前压测停顿分布。
+- **Q6 ZGC 为何堆给工作集 2~3 倍？** 并发整理新旧对象共存+浮动垃圾，堆不足触发 Allocation Stall（§6.6）；空间冗余是「先复制后清源」的安全边际。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -2045,32 +1950,16 @@ Java 侧常见根因：
 
 ## 面试题精选（含追问）
 
-**Q1：线上一个 Java 进程 CPU 100%，说出你的完整排查步骤。（追问：如果是偶发的怎么抓？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：①top 确认是 us 还是 sy；②top -H 找最忙 TID，printf 转 16 进制；③jstack 三连拍按 nid 对号，看栈顶定性：正则包→回溯，业务循环→死循环/复杂度，GC 线程→转 GC 路径，栈不定→async-profiler 火焰图采样 30 秒看平顶；④sy 高则 vmstat/pidstat 看上下文切换与中断，结合 jstack 的 BLOCKED 分布判断锁竞争。追问：偶发 CPU 尖刺抓不住现场——三层兜底：监控侧配置秒级采集 top -H 快照的告警联动脚本；常驻 JFR（default 档）事后回放 ExecutionSample；async-profiler 定期循环采样落盘（如 `asprof -d 300 -e cpu -f /tmp/cpu-$(date +%H%M).html $PID`），出事后翻对应时间片。
-
-**Q2：为什么嵌套量词的正则会指数回溯？举例并给出安全改法。（追问：JDK 有没有原生防护？）**
-
-答：NFA 引擎遇到 `(a+)+` 会为「这串 a 怎么分组」枚举所有切分方式，匹配失败的输入让全部组合试完才放弃，路径数随 a 的个数呈 2^n。例：`"(a+)+$".matches("aaaaaaaaaaaaaaaaaaaaaaaaaaX")` 单线程可烧数分钟。安全改法：消除嵌套——本例直接 `a+$`；用占有量词 `a++` 或原子组 `(?>a+)` 阻止交还字符（JDK 支持 possessive quantifier 与 atomic group）；或换 RE2J 线性引擎处理用户可控输入。追问：JDK 没有全局回溯步数限制开关（不像 .NET 的 Timeout）；防护靠输入校验、超时隔离与代码评审清单，这也是为什么安全编码规范把正则 DoS（ReDoS）列为独立检查项。
-
-**Q3：CPU 高但 jstack 里所有业务线程都 WAITING，可能是什么？（追问：怎么确认是 GC？）**
-
-答：业务线程等待而 CPU 满，消耗者必然是 JVM 自身线程：GC 工作线程（并行回收/并发标记）、JIT 编译线程、VM Thread（偏向锁撤销等 VM 操作）。也可能是有线程在做 native 计算（JNI）不在 Java 栈体现。追问：三步确认 GC：①top -H 看 CPU 高的线程名是否带 GC/Compiler 字样；②jstat -gcutil 同步采样，若 YGC/FGC 计数狂跳即实锤；③GC 日志对齐时间戳。确认后转 GC 路径：通常是分配速率异常或内存即将耗尽引发的回收风暴，治内存而非治 CPU。
-
-**Q4：什么是 JVM 的 epoll 空轮询 bug？现象和处理？（追问：为什么它只发生在部分机器上？）**
-
-答：JDK NIO 的老 bug：内核事件丢失后 select/poll 立即返回 0 且无事件可处理，Selector 进入空转，单核 100%，栈顶为 epoll 等待帧（JDK8 `sun.nio.ch.EPollArrayWrapper.epollWait`，新版 `sun.nio.ch.EPoll.wait`），伴随 Selector 重建日志。处理：升级到修复版 JDK（8 高版本已修大部分）；Netty 侧靠 Selector 自动重建止血（`-Dio.netty.selectorAutoRebuildThreshold` 调阈值）——注意 `io.netty.noKeySetOptimization` 默认就是 false，显式设 false 是空操作、不是修复。追问：与内核版本、epoll 实现差异、网卡中断亲和性都相关，特定内核+特定负载（大量连接快速建立关闭）才触发，所以只在部分机器复现——这也是「测试环境好好的，线上某台机器抽风」的经典来源之一。
-
-**Q5：火焰图怎么看？横轴纵轴各是什么？（追问：为什么颜色不重要？）**
-
-答：横轴是采样占比（越宽该调用栈占用 CPU 时间越多；横轴按函数名字母序合并同名栈、无时间含义，不要按左右位置读先后），纵轴是调用栈深度（**底部是 caller/入口，向上是 callee**，栈顶平顶才是热点）；找「平顶」——又宽又顶部平坦的火苗意味着大量样本停在同一个函数，即热点。颜色默认按包名哈希区分，无性能含义。追问：因为宽度才携带信息，颜色只是视觉分隔；如果按「热度着色」反而诱导按颜色下结论，所以主流实现刻意用无语义配色。分析口诀：先找最宽的山谷（入口），再找谷里的平顶（热点），最后对照源码判断是否可优化。
-
-**Q6：上下文切换多少算异常？Java 服务怎么降低 cs？（追问：voluntary 和 nonvoluntary 的区别说明什么？）**
-
-答：健康参考：空闲系统几百/秒，普通服务数千至数万/秒；单机数十万/秒基本可判定竞争异常。降低手段：减少线程数（池化合理配置）、缩小锁粒度或换无锁结构、避免频繁 park/unpark 的设计（如用队列批处理代替逐条唤醒）、绑核减少迁移。追问：voluntary 是主动让出（等锁/IO/sleep），多说明等待资源；nonvoluntary 是时间片用尽被内核抢占，多说明计算密集或多线程超额争抢 CPU——前者查锁与 IO，后者查 CPU 配额与线程数是否超过核数太多。
+- **Q1 CPU 100% 完整步骤？** 分 us/sy→top -H 找 TID 转十六进制→jstack 三连拍按 nid 定性→不定则火焰图（§7.1）。追问偶发：告警联动秒级快照、JFR 常驻回放、async-profiler 定期采样落盘翻时间片。
+- **Q2 嵌套量词为何指数回溯？** `(a+)+` 枚举全部分组切分，失败输入试完 2^n 路径（§7.3）；改法消嵌套、占有量词/原子组、RE2J。追问：JDK 无全局回溯步数开关，靠输入校验/超时隔离/评审清单防 ReDoS。
+- **Q3 CPU 高但业务线程全 WAITING？** 消耗者在 JVM 自身线程（GC/JIT/VM Thread）或 JNI native 计算（§7.2）。追问确认 GC：top -H 线程名、jstat 计数狂跳、GC 日志对齐，治内存而非 CPU。
+- **Q4 epoll 空轮询 bug？** 事件丢失后 select 立即返回 0 空转、单核 100%、栈顶 epoll 等待帧（§7.2）；升级 JDK、Netty Selector 自动重建止血，`noKeySetOptimization` 设 false 是空操作。追问只在部分机器：与内核/epoll 实现/连接 churn 负载相关。
+- **Q5 火焰图怎么看？** 横轴采样占比（字母序合并、无时间含义），纵轴栈深（底部 caller、向上 callee、平顶是热点）（01 §1.8）。追问颜色无语义、只是视觉分隔，宽度才携带信息。
+- **Q6 上下文切换多少异常、怎么降？** 单机数十万/秒基本异常；降线程数、缩锁粒度、批处理减唤醒、绑核（§7.6）。追问：voluntary 多查锁/IO，nonvoluntary 多查 CPU 配额与线程超额。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -2344,36 +2233,17 @@ flowchart TD
 
 ## 面试题精选（含追问）
 
-**Q1：线上服务突然大面积接口超时，你怎么用线程 dump 定位？（追问：怎么判断是不是死锁？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：先保现场：连抓 3 次 `jstack -l`（间隔 5s）+ top -Hp + jstat 排除 GC。然后三步读 dump：①看文件尾部有没有 `Found one Java-level deadlock`，有则直接读环路修复；②统计线程状态分布，BLOCKED 集中在同一锁地址→锁竞争热点，WAITING 集中在连接池→资源耗尽；③看池 worker 线程栈顶：socketRead0=下游拖挂，业务方法=流量真涨了。追问：jstack 自动检测两类死锁——monitor（synchronized）与 ownable synchronizers（ReentrantLock/AQS）；但注意它检不出活锁、饥饿和数据库行锁死锁，后者要看 `SHOW ENGINE INNODB STATUS`。
-
-**Q2：ThreadPoolExecutor 的执行顺序是什么？为什么阿里规范禁止使用 Executors 创建线程池？（追问：corePoolSize=0 时任务一定进队列吗？）**
-
-答：core → 队列 → max → 拒绝策略四步：来任务先起 core 线程；core 满了排队；队列满才扩到 max；max 满执行拒绝策略。禁令原因：newFixedThreadPool/newSingleThreadExecutor 用无界 LinkedBlockingQueue，堆积可致 OOM 且 max/拒绝策略形同虚设；newCachedThreadPool 最大 Integer.MAX_VALUE 可能创建海量线程。所以手动 new 并显式给出有界队列+命名 ThreadFactory+合适拒绝策略。追问：不一定——`execute()` 只在 `workerCount < corePoolSize` 时才新建核心线程。core=0 时该条件不成立，任务先 `offer` 入队：**core=0 + 无界队列 ⇒ 任务入队但没有任何 worker 消费，永远不会执行**；**core=0 + SynchronousQueue（offer 必失败）⇒ 入队失败才扩容到 max 创建非核心线程**；core=0 + 有界未满队列同样只入队不执行。`prestartAllCoreThreads()` 在 core=0 时启动的是 0 个线程，「提交时会先创建一个线程直接执行」的说法是错的。
-
-**Q3：synchronized 和 ReentrantLock 怎么选？说下锁升级过程。（追问：偏向锁为什么被废弃？）**
-
-答：默认 synchronized（简单、JIT 协同优化好、不用操心 unlock）；需要 tryLock 超时、可中断获取、公平性、多 Condition 时用 ReentrantLock。锁升级：无锁→偏向锁（单线程重入只比对 ThreadID）→轻量级锁（CAS 自旋）→重量级锁（OS mutex 阻塞），升级不可逆。追问：偏向锁的撤销需要等全局安全点且批量撤销逻辑复杂，在现代高并发应用里收益为负，维护成本高于性能收益，故 JEP 374 在 JDK 15 默认禁用并标记废弃（JDK 18 相关代码进一步清理）——答题时不要再用「开偏向锁提速」的旧结论。
-
-**Q4：什么是线程饥饿？和死锁、活锁的区别？（追问：线程池里怎么发生饥饿？）**
-
-答：死锁=双方持锁互等，永久停止；活锁=线程不停让步重试但没有进展（像两人走廊互相让路），CPU 在烧但无进展；饥饿=低优先级/ unlucky 线程长期拿不到资源但系统整体还在动。追问：经典形态是「池中任务又向同一个池提交子任务并等待结果」——父任务占满所有 worker，子任务永远排不上队（thread starvation deadlock）。解法：父子任务拆到不同池，或改用 CompletableFuture 组合/composition 而不是池内嵌套 get。
-
-**Q5：服务假死了，jstack 能抓但看不出明显 BLOCKED，还有哪些可能？（追问：安全点是什么？怎么确认？）**
-
-答：按栈顶分流：①大量 socketRead0 无超时挂下游（最常见）；②连接池 park 耗尽；③都在 `Object.wait()` 等永不到来的 notify；④安全点长时间停顿——所有线程其实停在 safepoint 等 VM 操作完成，dump 里线程状态「看起来正常」；⑤jstack 能抓说明 JVM 还活着但 VM 层可能半挂死（G1 巨型对象回收/swap 颠簸）。追问：安全点是所有线程都到达「栈一致状态」的停顿点，GC、偏向锁撤销、deoptimization 都需要；确认手段：`-Xlog:safepoint`（JDK9+）或 JFR 的 Safepoint Begin/End 事件，看哪类操作（如 RevokeBias/Cleanup）耗时；时间很长就转 GC 章（06）排查。
-
-**Q6：如何设计一个生产级线程池？（追问：动态调整怎么实现？）**
-
-答：五要素：①手动 ThreadPoolExecutor，有界队列（长度=可接受秒级延迟×吞吐）；②拒绝策略按业务语义选（核心链路 Abort 快速失败+上层兜底，可容忍丢失的 DiscardOldest 要谨慎）；③命名 ThreadFactory 利于 dump 分析；④埋点活跃数/队列深度/完成数接入 Micrometer；⑤参数放配置中心支持热更。追问：setCorePoolSize/setMaximumPoolSize 运行时即时生效（扩容会预热线程，缩容多余空闲线程逐步退出）；开源实现如美团的 DynamicTp、 Hippo4j 都是这个思路的产品化；配合压测确定基线，避免拍脑袋。
-
-**Q7：一个接口偶发 30 秒超时，其余正常，怎么查？（追问：如果日志显示连接池 acquire 等待超时呢？）**
-
-答：长尾问题优先怀疑「个别请求撞上独占资源」：①Arthas trace 该接口各子调用耗时，锁定慢在哪一段；②若慢在 DB/Redis，查对应连接池监控（active 是否顶格、等待队列）；③抓 dump 看 WAITING 线程 park 在哪个池对象上；④核对是否有定时任务周期性占用连接/锁（毛刺时间点对齐 crontab）。追问：acquire timeout 说明连接池供不应求——三种可能：池太小、慢 SQL 占用时间长、连接泄漏慢性损耗。对症：扩池只是缓解，重点是压 SQL 耗时 + 开 leak detection 找泄漏点；同时把 acquire timeout 从无限改为有限值，快速失败保护上游。
+- **Q1 大面积超时怎么用线程 dump 定位？** 三连拍 `jstack -l`+top+jstat，读死锁段、状态分布、worker 栈顶（§8.2、§8.6）。追问：jstack 检 monitor 与 ownable synchronizers 死锁，检不出活锁/饥饿/DB 行锁（看 `SHOW ENGINE INNODB STATUS`）。
+- **Q2 线程池执行顺序、为何禁 Executors？** core→队列→max→拒绝；Executors 无界队列/无限线程两宗罪（§8.3）。追问 core=0：任务先入队、无 worker 则永不执行（无界/有界未满队列），SynchronousQueue 入队失败才扩容。
+- **Q3 synchronized vs ReentrantLock、锁升级？** 默认 synchronized，需 tryLock/可中断/公平/多 Condition 才用 Lock；升级无锁→偏向→轻量→重量不可逆（§8.1）。追问偏向锁废弃：撤销需安全点、现代高并发收益为负，JEP 374 于 JDK 15 默认禁用。
+- **Q4 饥饿 vs 死锁 vs 活锁？** 死锁互等停、活锁让步无进展、饥饿长期拿不到资源（§8.2、§8.3）。追问池内饥饿：父任务占满 worker 又向同池提交子任务等待，拆池或改组合式异步。
+- **Q5 假死但无明显 BLOCKED？** 按栈顶分流：socketRead0 挂下游、连接池耗尽、wait 永不到来、安全点长停顿、swap 颠簸（§8.6）。追问安全点确认：`-Xlog:safepoint`/JFR Safepoint 事件，权威讲解见 05 §5.3。
+- **Q6 生产级线程池设计？** 有界队列、拒绝策略按语义、命名工厂、埋点、配置热更（§8.3）。追问动态调整：setCore/MaximumPoolSize 即时生效，DynamicTp/Hippo4j 是其产品化。
+- **Q7 单接口偶发 30 秒超时？** 长尾先疑独占资源：trace 分段、连接池监控、dump 看 park 对象、定时任务对齐（§8.6）。追问 acquire timeout：池小/慢 SQL/连接泄漏三因，扩池只是缓解，acquire timeout 改有限值快速失败。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -2560,28 +2430,15 @@ jcmd $PID VM.classloader_stats | grep com.foo
 
 ### 9.6 面试题精选（含追问）
 
-**Q1：什么是双亲委派？为什么需要它？（追问：哪些场景破坏了它？为什么可以破坏？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：子加载器收到加载请求先上抛父级，父级无法完成才自己加载。意义：核心类唯一且安全——自定义 java.lang.String 到不了自己的加载逻辑，避免核心 API 被替换；同时保证同一类全局只有一份 Class。追问：三个标准破坏点：①SPI——Bootstrap 无法加载 classpath 实现，通过线程上下文类加载器反向委托（JDBC）；②Tomcat child-first 实现应用隔离；③热替换每次新建加载器。可破坏的前提是理解「委派只是默认策略」，JVM 只校验类的命名空间一致性而不强制委派路径。
-
-**Q2：Metaspace 和 PermGen 区别？（追问：Metaspace 会溢出吗？怎么防？）**
-
-答：JDK8 起 PermGen 移除（JEP 122），元数据入 native 内存；上限从 MaxPermSize 变为默认无界；字符串常量池早在 JDK7 已入堆。追问：会——MaxMetaspaceSize 未设时受制于进程地址空间与物理内存，最终系统级 OOM；动态类生成（Groovy/CGLIB/反射 accessor）持续增长时必然触顶。防护：设 MaxMetaspaceSize 强制提前暴露问题、监控 jstat MC/MU 斜率、MAT 查重复类与加载器引用链。
-
-**Q3：ClassNotFoundException 与 NoClassDefFoundError 区别？（追问：为什么修复了静态块异常之后还偶发 NCDFE？）**
-
-答：CNFE 是显式加载找不到字节的受检异常；NCDFE 是隐式解析时类缺失的 Error——常见于运行时缺包或多版本裁剪。追问：因为类初始化失败会被缓存：首次抛 EIIE 并把类标记失败，后续所有使用直接 NCDFE 且不带原因。若只修了部分实例（比如仅某台机器的环境变量问题），其他机器仍会在首次访问时失败再进入缓存态，看起来就像「修了还犯」；彻底修复要保证静态初始化幂等且不依赖不稳定外部状态。
-
-**Q4：如何定位一个类到底被哪个 ClassLoader 加载？（追问：生产环境没有重启窗口怎么办？）**
-
-答：开发期直接 `obj.getClass().getClassLoader()` 打印；启动期开 `-Xlog:class+load` 看「来源 jar + 加载器」。追问：不停机方案：Arthas `sc -d com.foo.Bar` 直接输出类加载器链与来源 URL；`classloader` 命令列出全部加载器树；配合 `jad` 反编译确认运行中的实际版本。这套组合拳对排查「多版本 jar 冲突」「类被谁加载」几乎零成本。
-
-**Q5：一个跑了两年的老系统突然频繁 Full GC 且元空间涨满，你怎么下手？（追问：如果 MAT 显示几千个重复类呢？）**
-
-答：三步：①确认涨幅曲线——持续涨不回落即泄漏而非配置不足；②dump 后看 Class Loader Explorer 哪个加载器类数暴涨；③对该加载器做 GC Roots 引用链找钉住它的对象（常见：未关闭线程池/ThreadLocal/JDBC 注册）。追问：几千个重复类说明同名类被反复加载——基本锁定脚本引擎或动态代理在批量生成。顺着 Duplicate Classes 的类名前缀定位到具体框架（Groovy 脚本名/CGLIB 的 $$EnhancerBySpringCGLIB$$ 标识），然后治源头：脚本结果缓存、代理配置复用，而不是盲目调大 MaxMetaspaceSize 掩盖问题。
+- **Q1 双亲委派为何需要、哪些场景破坏？** 核心类唯一且防替换（§9.1）；破坏点 SPI 上下文加载器、Tomcat child-first、热替换新加载器——委派只是默认策略，JVM 只校验命名空间。
+- **Q2 Metaspace vs PermGen、会溢出吗？** JDK8 元数据入 native、上限默认无界（§9.2）；会溢出，设 MaxMetaspaceSize 提前暴露、监控 MC/MU 斜率、MAT 查重复类。
+- **Q3 CNFE vs NCDFE？** 显式加载找不到的受检异常 vs 隐式解析缺类的 Error（§9.4）。追问：初始化失败被缓存，后续直接 NCDFE 不带原因，静态初始化须幂等且不依赖不稳定外部状态。
+- **Q4 类被哪个 ClassLoader 加载？** `getClassLoader()` 或 `-Xlog:class+load`（§9.1）。追问不停机：Arthas `sc -d`/`classloader`/`jad` 组合零成本确认。
+- **Q5 老系统元空间涨满频繁 FGC？** 确认曲线不回落→Class Loader Explorer 找暴涨加载器→GC Roots 找钉住者（§9.3）。追问几千重复类：锁定脚本引擎/动态代理批量生成，治源头勿盲目调大上限。
 
 ---
-
 ### 9.7 考点速查表
 
 | 考点 | 一句话要点 |
@@ -2807,28 +2664,15 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 
 ### 10.7 面试题精选（含追问）
 
-**Q1：容器里的 Java 服务频繁被杀（退出码137），排查思路？（追问：怎么预防而不是事后救火？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：137=SIGKILL，先看 kubectl events 与 cgroup v2 `memory.events` 的 oom_kill 计数，确认 OOMKilled 而非人为 kill -9/探针杀（容器内通常无 dmesg 权限）。然后算账：对比 limit 与进程 RSS 构成——jcmd VM.native_memory 分账（堆/元空间/栈/CodeCache/Direct），缺 NMT 就用 pmap 画像。三种结局：Xmx 占比过大→降到 MaxRAMPercentage=75；堆外泄漏→四板斧定位（NMT/pmap/Netty检测/MAT）；峰值瞬时超限→扩 limit 或限流。追问：预防三件套：①MaxMetaspaceSize/MaxDirectMemorySize 全部显式封顶，消灭「默认无界」；②working set 监控告警设在 limit 的 80%；③压测覆盖峰值流量并验证 RSS 平台期，上线前就知道真实水位。
-
-**Q2：Direct memory OOM 的原理？-XX:MaxDirectMemorySize 到底限制了什么？（追问：System.gc() 和它有什么关系？）**
-
-答：DirectByteBuffer 分配时向 `Bits.reserveMemory` 申请额度，超过 MaxDirectMemorySize 时先主动 `System.gc()` 尝试回收已废弃的 Buffer（仅 Reference 清理），仍不够则抛 `OutOfMemoryError: Direct buffer memory`。它只限制 java.nio 的 Bits 记账通道；Netty 有自己的计数（io.netty.maxDirectMemory），JNI 库完全不在此列。追问：正因分配失败会触发 System.gc()，禁用 `-XX:+DisableExplicitGC` 后这个兜底失效，DirectBuffer 回收只能等 RMI/其他路径的 GC，堆外更容易先炸——这就是「加了 DisableExplicitGC 反而堆外 OOM」经典事故的机理；正确做法是 `-XX:+ExplicitGCInvokesConcurrent` 让显式 GC 走并发回收。
-
-**Q3：什么是 CPU throttling？为什么 CPU 使用率 60% 还会有性能问题？（追问：怎么一劳永逸解决？）**
-
-答：cgroup CFS 对容器限速：period（默认100ms）内累计运行时间不得超过 quota=limit×period。突发多线程瞬间耗尽 quota，其余时间整组线程被 throttle 冻结——表现为 RT 毛刺而平均使用率不高。确认看 cpu.stat 的 nr_throttled/nr_periods 比例与毛刺时间对齐。追问：「一劳永逸」分两层：资源层调大 limit 或去 limit 留 request；应用层控制容器内并行度（线程池、连接数与配额匹配）。没有银弹——quota 本质是可用资源上限，任何方案都是在「资源够不够」和「突发削峰」之间做工程取舍。
-
-**Q4：Netty 的 ByteBuf 为什么要有引用计数？和 JVM GC 什么关系？（追问：leak detection 原理是什么？）**
-
-答：ByteBuf 是堆外内存的直接包装，GC 只管 Java 对象壳，native 内存要等 Cleaner/引用回收链兜底才释放——延迟不可控且依赖 GC 时机。引用计数把释放时机交给代码显式控制：retain()+1，release()-1 归零即归还内存池，确定性高、复用率高。追问：leak detection 用的是**弱引用**：Netty 的 `DefaultResourceLeak` 继承 `WeakReference<Object>` 并挂到一个 `ReferenceQueue` 上，Buf 创建时登记、访问时 `record()` 记录访问栈，GC 回收后引用入队、检查 refCnt 是否已归零——未归零说明「对象都没了还没释放」，随 `close()`/入队清理并报告 RECENT/ADVANCED 等级的访问记录堆栈帮定位遗漏点（`PhantomReference` 不是常规泄漏追踪机制）；paranoid 级全量追踪故开销大，仅排障开。
-
-**Q5：如何估算一个 Java 微服务的容器内存规格？（追问：给出参数模板。）**
-
-答：五步：①确定堆：MaxRAMPercentage=75%×目标limit；②累加固定项：Metaspace(封顶256m)+CodeCache(240m)+线程栈(线程数×512k)+DirectBuffer(封顶)；③预留 GC 工作集与碎片 ~15%；④压测验证 RSS 平台期不超过 limit×85%，留告警缓冲；⑤写进部署模板并加 working set 告警。追问模板：`-XX:MaxRAMPercentage=75 -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=512m -Xss512k -XX:+UseG1GC`，limit=预期峰值RSS×1.25，同时确保 JDK ≥8u191。
+- **Q1 容器频繁被杀（137）排查？** 先 events+`memory.events` oom_kill 确认 OOMKilled，再按 limit 对 RSS 构成算账（§10.3）。追问预防：Meta/Direct 封顶、working set 告警设 limit 80%、压测验证 RSS 平台期。
+- **Q2 MaxDirectMemorySize 限制什么？** 只限 java.nio Bits 记账通道，Netty/JNI 不在此列（§10.2）。追问与 System.gc() 关系及 DisableExplicitGC 事故机理见 §10.2，替代 `-XX:+ExplicitGCInvokesConcurrent`。
+- **Q3 CPU throttling、利用率 60% 为何还卡？** quota 在 period 内被突发耗尽后整组冻结，RT 毛刺而均值不高，看 cpu.stat throttled 比例对齐（§10.4）。追问无银弹：调大/去 limit 与控制容器内并行度二选一权衡。
+- **Q4 ByteBuf 为何引用计数？** GC 只管对象壳，引用计数让 native 释放确定性归还池（§10.5）。追问 leak detection：弱引用+ReferenceQueue，回收后查 refCnt 未归零即报，paranoid 全量追踪仅排障开。
+- **Q5 容器内存规格怎么估？** 堆按 MaxRAMPercentage、累加 Meta/CodeCache/栈/Direct 固定项、预留约 15%、压测 RSS ≤ limit×85%（§10.1、§10.3）；模板数值须按压测水位推导，见 12 §12.3。
 
 ---
-
 ### 10.8 考点速查表
 
 | 考点 | 一句话要点 |
@@ -3171,28 +3015,15 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 
 ### 12.7 面试题精选（含追问）
 
-**Q1：生产环境你会配置哪些 JVM 参数？为什么？（追问：如果只允许三个呢？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：分层回答：内存层（MaxRAMPercentage 或固定 Xmx=Xms、Meta/Direct 封顶）；GC 层（默认 G1 + 视 SLA 调 MaxGCPauseMillis）；排障层（GC 日志轮转、OOM dump、NMT summary、ExitOnOutOfMemoryError）。强调每个参数有监控依据。追问：只留三个我会选 HeapDumpOnOutOfMemoryError（事后能破案）、GC 日志（事中能看到趋势）、MaxMetaspaceSize 封顶（把无界的隐患变有限的问题）——都是「保命」而不是「提速」。
-
-**Q2：-XX:+DisableExplicitGC 到底惹了什么祸？（追问：正确替代方案？）**
-
-答：它禁止 System.gc() 生效，而 DirectByteBuffer 在额度不足时会主动调用 System.gc() 回收废弃 Buffer——被禁后这条兜底路径失效，堆外内存只能等自然 GC，高分配速率下很快 OOM: Direct buffer memory。追问：替代是 -XX:+ExplicitGCInvokesConcurrent，让显式 GC 走并发收集（G1/ZGC 下停顿可控），既保留堆外兜底又不引入长停顿；同时审查代码消灭无意义的 System.gc() 调用。
-
-**Q3：为什么 JDK9 之后老的 GC 日志参数会启动失败？（追问：怎么平滑迁移？）**
-
-答：JEP 158 引入统一 JVM 日志框架 -Xlog，旧 PrintGC* 系列要分三类（见 §12.2 表）：PrintGCDateStamps/UseGCLogFileRotation 等在 JDK9（JEP 271）已 removed、写了 Unrecognized VM option 直接拒绝启动；PrintGCDetails/-Xloggc 至今只是 deprecated+自动翻译为 -Xlog、仍能启动。追问：迁移映射表：PrintGCDetails→-Xlog:gc*、PrintGCDateStamps→time 标签、PrintSafepointStatistics→-Xlog:safepoint、-verbose:class→-Xlog:class+load；先在测试环境用新参数跑压测比对输出完整性，再用启动脚本按 JDK 版本分支切换。
-
-**Q4：如何评估一次 GC 参数调整是否有效？（追问：线上灰度怎么做？）**
-
-答：定义指标先行：YGC/FGC 频率、P99/P999 停顿、吞吐比、分配速率、晋升速率。改前采基线 ≥1 周，改后同周期对比，用统计口径（分位数）而不是平均值。关注副作用：暂停目标过激进会牺牲吞吐，Region 调大会增加单次回收工作量。追问：灰度三板斧：①单实例金丝雀观察一周指标无回归；②按机房/集群逐步放量；③保留一键回滚配置。注意绝大多数 GC 参数（MaxGCPauseMillis、G1HeapRegionSize、MetaspaceSize、-Xss 等）需重启生效，G1HeapRegionSize 不是 manageable flag、`VM.set_flag` 改不了，不要误以为灰度已生效；仅少数 manageable flag 可运行期调整。
-
-**Q5：容器里 JVM 显示的可用处理器数量和实际不符，会有什么后果？（追问：哪些行为受它影响？）**
-
-答：availableProcessors() 决定了大量运行时决策：GC 并行线程数、JIT 编译线程数、ForkJoinPool.commonPool 并行度等（Tomcat maxThreads 默认 200 与核数无关，不要套「线程公式」）。老 JDK(≤8u190 不感知 CPU 配额，8u191+/10 起才感知) 在 64 核宿主机上这些全部按 64 配置，而容器 limit 可能只有 2 核——线程过多加剧 throttling，上下文切换暴涨。追问：修复路径：升级到感知版本；应急 -XX:ActiveProcessorCount 手动指定；验证靠打印 `Runtime.availableProcessors()` 确认与 quota 一致（`VM.system_properties` 不显示该值）。
+- **Q1 生产配哪些 JVM 参数？** 内存/GC/排障三层，每参有监控依据（§12.1、§12.3）。追问只留三个：HeapDumpOnOutOfMemoryError、GC 日志、MaxMetaspaceSize 封顶——保命优先于提速。
+- **Q2 DisableExplicitGC 惹什么祸？** 断 DirectByteBuffer 的 System.gc() 兜底致堆外 OOM，权威讲解见 10 §10.2；替代 ExplicitGCInvokesConcurrent 并审查无意义 System.gc()。
+- **Q3 JDK9 后老 GC 日志参数为何启动失败？** removed 类（PrintGCDateStamps 等，JDK9/JEP 271）直接拒绝启动，deprecated 类（PrintGCDetails/-Xloggc）自动翻译仍能启动（§12.2）。追问迁移映射见 §12.2 表，测试环境比对后按版本分支切换。
+- **Q4 GC 调参有效性怎么评估？** 指标先行、改前基线 ≥1 周、分位数对比、看副作用（指标口径见 06 §6.1）。追问灰度：金丝雀→逐步放量→一键回滚；多数 GC 参数需重启，G1HeapRegionSize 非 manageable flag 改不了。
+- **Q5 availableProcessors 与实际不符后果？** GC/JIT 线程数、commonPool 并行度全按宿主机核数配置，加剧 throttling（§12.3、10 §10.4）；Tomcat maxThreads 默认 200 与核数无关。追问修复：升级感知版本（8u191+/10+）、应急 ActiveProcessorCount、打印 availableProcessors() 验证。
 
 ---
-
 ### 12.8 考点速查表
 
 | 考点 | 一句话要点 |

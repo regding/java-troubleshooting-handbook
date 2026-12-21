@@ -182,32 +182,16 @@ flowchart TD
 
 ## 面试题精选（含追问）
 
-**Q1：CMS 和 G1 的区别？为什么 CMS 被 G1 取代？（追问：CMS 的 concurrent mode failure 是什么？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：算法层面 CMS 是纯标记-清除（碎片累积），G1 是 Region 化的标记-整理（Region 间复制，无碎片）；范围层面 CMS 只管老年代（配 ParNew），G1 整堆管理；停顿控制上 CMS 只能被动接受，G1 有停顿预测模型主动挑选 CSet 凑预算；工程层面 G1 的 SATB 重标记比 CMS 增量更新的 rescan 更稳，RSet 让增量回收成为可能。取代原因还包括 CMS 维护成本高（JEP 291 弃用理由：历史包袱重、新特性无法受益）。追问：并发回收速度赶不上老年代填充（预留空间耗尽）触发 concurrent mode failure，退化为单线程 Serial Old Full GC，停顿秒级——预防手段是合理调 `-XX:CMSInitiatingOccupancyFraction` 触发阈值并留足老年代余量（⚠️ CMS 已于 JDK14 移除，相关 flag 在现代 JDK 上是 Unrecognized VM option、写进启动参数 JVM 起不来；此条仅适用于 JDK8 存量）。
-
-**Q2：什么是三色标记？SATB 和增量更新的本质差异？（追问：为什么 G1 选 SATB？）**
-
-答：三色是把对象分为未访问(白)/已访问未扫完(灰)/已扫完(黑)的标记抽象；并发标记下若「黑新增到白的引用」与「灰到白的引用全断」同时发生，白对象会被漏标误杀。增量更新破坏条件一（黑挂白时把黑重新变灰，CMS 用），SATB 破坏条件二（删除引用时按标记开始时的快照视存活，G1/Shenandoah 用）。追问：SATB 的重标记只需处理快照期间的引用删除记录，工作量小且稳定；增量更新要重新扫描所有变黑的节点，最终标记时长不可控——对追求停顿可预测的 G1 来说 SATB 是必然选择，代价是产生浮动垃圾（本轮多标，下轮回收，不影响正确性）。
-
-**Q3：安全点是什么？为什么会有「GC 日志正常但服务还是卡了一下」？（追问：怎么定位到不了安全点的线程？）**
-
-答：安全点是线程可以暂停下来让 JVM 枚举引用的特定位置；只有全体线程都到达安全点，STW 操作才能开始。「GC 正常却卡顿」的经典原因就是 Reaching Safepoint 时间长——某线程在计数型大循环/大数组操作里长时间不经过安全点，其他线程全部挂着等它。追问：加 `-Xlog:safepoint`（JDK9+；JDK8 为 `-XX:+PrintSafepointStatistics`，该参数 JDK11 废弃、后续移除，不要带进新 JDK 启动参数）看每次停顿的 spin/block 分解，walk 高=有线程晚到；再用 JFR 的 Safepoint Begin/End 事件对齐线程 dump 找到那个还在 RUNNABLE 干活的线程；根治是拆解超长循环（编译器会在 counted loop 插安全点，某些 int 计数循环优化后反而不插，JDK10 loop strip mining 已缓解）。
-
-**Q4：G1 的 Humongous 对象为什么是问题之源？怎么治理？（追问：G1HeapRegionSize 怎么定？）**
-
-答：≥Region 一半的对象走 humongous 通道：①占用连续 Region 且逻辑属老年代，年轻代回收碰不到它；②分配时可能触发并发标记提前启动（IHOP 抢占）；③大量中等偏大的对象把 Region 打碎，CSet 选择余地变小，停顿预测失准；④回收依赖并发周期，清理不及时就会 to-space exhausted。治理：排查大分配来源（JFR allocation 事件/火焰图）、业务侧切片化传输、必要时调大 RegionSize 让对象不再过半。追问：G1 自动把平均堆大小切 2048 份取 2 的幂（如 32G 堆≈16M Region）；显式设置原则是 **Region > 2×最大常规对象**——对象 ≥Region/2 即 humongous，所以业务峰值对象 4MB 应设 16M Region（设 8M 时 4MB 恰为一半、仍是 humongous）；RegionSize 须 2 的幂、1–32M 且改后需重启。设太大浪费空间、Region 数减少影响并行度，一般保持自动 + 治理大对象。
-
-**Q5：ZGC 为什么能把停顿做到亚毫秒且和堆大小无关？（追问：分代 ZGC 解决什么问题？）**
-
-答：三个支柱：①着色指针把 GC 元数据内嵌指针，状态判断 O(1)；②读屏障+自愈让「访问被搬移对象」的用户线程自己完成引用修复，无需停下来等 GC；③几乎所有重活（标记、搬迁、重映射）都与用户线程并发，STW 只剩根节点扫描的小窗口，而这个窗口随根集合而非堆大小增长——所以 TB 级堆照样亚毫秒。追问：非分代 ZGC 对绝大多数「朝生夕死」的对象也做全堆标记，标记成本高、吞吐损失明显（这也是它长期不如 G1 普及的主因）；JDK21 的 JEP 439 引入分代支持（须显式 `-XX:+ZGenerational`，JDK23 起默认、JDK24 移除非分代），年轻代独立快速回收，吞吐损失大幅收敛。
-
-**Q6：吞吐量优先和延迟优先怎么量化取舍？（追问：给出你选 G1 参数的第一组基线。）**
-
-答：吞吐=应用时间/(应用时间+GC时间)，延迟=单次停顿与尾延迟分布。二者结构性冲突：并发收集器用更多 CPU 换停顿（总吞吐下降但响应变好）。量化方法：从 SLA 反推——接口 P99 要求 100ms 时，单次 GC 停顿预算不能超过其零头（如 50ms）；批处理任务则看总完成时间，Parallel 的 STW 频率虽高但每次利用率最高。追问：G1 起步基线：MaxGCPauseMillis=200（先保守，观察真实分布再收紧）、堆 Xms=Xmx 防伸缩抖动、InitiatingHeapOccupancyPercent 保持自适应（JDK9+ 默认随停顿目标动态调整）、开启 `-Xlog:gc*,gc+heap=debug` 观察真实停顿构成后再迭代。
+- **Q1 CMS 与 G1 区别、为何被取代？** 标记-清除碎片 vs Region 化整理、只管老年代 vs 整堆、无停顿预测 vs 预测模型（§5.4、§5.5）。追问 concurrent mode failure：并发回收赶不上填充退化 Serial Old FGC；⚠️ CMS 已于 JDK 14 移除，相关 flag 现代 JDK 写了起不来，仅 JDK 8 存量适用。
+- **Q2 三色标记、SATB vs 增量更新？** 漏标需「黑挂白+灰断白」同现；增量更新破坏前者（CMS），SATB 破坏后者（G1/Shenandoah）（§5.2）。追问：SATB 重标记只处理删除记录、时长可控，代价是浮动垃圾。
+- **Q3 安全点是什么、GC 正常却卡一下？** 全体线程到安全点 STW 才开始，Reaching Safepoint 长即卡顿（§5.3）。追问定位：`-Xlog:safepoint`（JDK9+）看分解+JFR Safepoint 事件对齐线程 dump；根治拆超长循环。
+- **Q4 Humongous 为何是问题之源？** ≥Region 一半走连续 Region、属老年代、可能抢占并发标记、打碎 Region（§5.5）。追问 RegionSize：原则 Region > 2×最大常规对象（4MB 对象设 16M，设 8M 仍 humongous），2 的幂 1–32M、改后重启，一般保持自动。
+- **Q5 ZGC 为何亚毫秒且与堆大小无关？** 着色指针+读屏障自愈+几乎全并发，STW 只剩根扫描（§5.6）。追问分代 ZGC：治非分代全堆标记吞吐损失，JDK21 须显式 `-XX:+ZGenerational`、23 起默认、24 移除非分代。
+- **Q6 吞吐 vs 延迟怎么量化？** 从 SLA 反推停顿预算，批处理看总时长（§5.7）。追问 G1 基线：MaxGCPauseMillis=200 起步、Xms=Xmx、IHOP 保持自适应、开统一 GC 日志观察后再迭代。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
