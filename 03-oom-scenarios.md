@@ -2,6 +2,8 @@
 [⬅️ 上一章](02-memory-regions.md) · [📖 返回目录](README.md) · [➡️ 下一章](04-memory-leak.md)
 # 03 · OOM 场景全景：7 种溢出的定位与解决
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. OOM 不是一种病，是七种病共用一个名字——`OutOfMemoryError:` 后面的短语才是病灶：heap space / Metaspace / native thread / Direct buffer / GC overhead / Compressed class space / requested array size；signal 类进程崩溃不是 OOM（HotSpot 的 OOM reason 没有 signal 后缀），走 §3.9 的 hs_err 分析。
 > 2. 第一动作永远是**拿到报错全文和 dump**：启动参数兜底 `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=... -XX:+ExitOnOutOfMemoryError`（容器环境建议加 Exit 让 K8s 重建）。
@@ -25,7 +27,7 @@ flowchart TD
     R -->|"mmap failed / native 申请失败"| H8["§3.9 native层"]
     H1 --> DUMP["分析dump(MAT)→04章方法"]
     H2 --> DUMP
-    H3 --> CLS["GC.class_stats+MAT重复类→09章"]
+    H3 --> CLS["VM.metaspace/classloader_stats(11+)+MAT重复类→09章"]
     H5 --> THR["线程数统计→08章"]
     H6 --> OFFH["NMT+pmap→10章"]
 ```
@@ -39,7 +41,7 @@ flowchart TD
 -XX:+CrashOnOutOfMemoryError           # 更激进:留 core + hs_err 再退出(与 Exit 二选一)
 ```
 
-> ⚠️ **边界与二次故障**：① `ExitOnOutOfMemoryError` 对 Java 层抛出的 OOME（如 Direct buffer memory）是否触发取决于抛出路径，不要假设容器一定靠它重建，须实测并配合探针/编排策略；② `CrashOnOutOfMemoryError` 的 core 仅在 `ulimit -c` 允许时产生，且 core 可达数十 GB；③ HeapDumpOnOOM 本身有停顿、可能打满磁盘造成二次故障，dump 含敏感数据须落持久卷并走合规传输/留存；④ 需要自定义钩子时另有 `-XX:OnOutOfMemoryError=<cmd>`（高危可执行命令，命令内容须严格审计）。
+> ⚠️ **边界与二次故障**：① `ExitOnOutOfMemoryError` 在 JDK 21 上**不覆盖** `Direct buffer memory` 与 `unable to create new native thread` 两类 OOME（JDK-8257790），这两类不会触发退出，不要假设容器一定靠它重建，须配合探针/编排策略；其他 Java 层 OOME 是否触发亦取决于抛出路径，须实测；② `CrashOnOutOfMemoryError` 的 core 仅在 `ulimit -c` 允许时产生，且 core 可达数十 GB；③ HeapDumpOnOOM 本身有停顿、可能打满磁盘造成二次故障，dump 含敏感数据须落持久卷并走合规传输/留存；④ 需要自定义钩子时另有 `-XX:OnOutOfMemoryError=<cmd>`（高危可执行命令，命令内容须严格审计）。
 
 ---
 
@@ -99,14 +101,14 @@ jcmd $PID GC.class_histogram             # live版,触发FGC,更准
 **定位命令**：
 
 ```bash
-jcmd $PID VM.metaspace              # committed/used 绝对值(判据看这个,不看 jstat M 列百分比)
-jstat -gcutil $PID                  # M 列仅作趋势参考(used/committed)
-# ⚠️ GC.class_stats 默认请求 Full GC,大堆慎用、切勿定时轮询;JDK8 需启动加
-#    -XX:+UnlockDiagnosticVMOptions,JDK9+ 已移除该限制
-jcmd $PID GC.class_stats | head -50   # 看类数量与元数据分布(单次执行)
+jcmd $PID VM.metaspace              # JDK11+:committed/used 绝对值(判据看这个,不看 jstat M 列百分比)
+jcmd $PID VM.classloader_stats      # JDK11+ 主用:各 ClassLoader 类数/元空间占用
+jstat -gc $PID                      # JDK8 回退:看 MC/MU 绝对值;-gcutil 的 M 列仅作趋势参考(used/committed)
+# ⚠️ GC.class_stats 仅 JDK 8-13 可用(14 弃用、15 移除,JDK-8235334/8232759),默认请求 Full GC,
+#    大堆慎用、切勿定时轮询;JDK8 需启动加 -XX:+UnlockDiagnosticVMOptions。11+ 用上面两条+MAT
 jcmd $PID GC.class_histogram -all | head   # 实例级直方图(-all 不触发 FGC,含垃圾)
 # 关键证据:类的数量是否持续增长——用 VM.metaspace/类计数低频采样,不要 watch class_stats(每分钟一次 FGC)
-for i in 1 2 3; do jcmd $PID VM.metaspace | head -5; sleep 60; done
+for i in 1 2 3; do jcmd $PID VM.metaspace | head -5; sleep 60; done  # JDK11+;JDK8 改 jstat -gc $PID 看 MC/MU
 ```
 
 MAT 验证：打开 dump → Histogram → 按 ClassLoader 分组 → 发现成百上千个 `groovy.lang.GroovyClassLoader` / `Enhancer...ByCGLIB` 实例即为实锤。
@@ -185,7 +187,7 @@ flowchart TD
     S["Direct buffer memory"] --> Q1{"用的什么库"}
     Q1 -->|"Netty"| N1["泄漏检测 simple/advanced 看 LEAK 块<br/>PARANOID 全量追踪仅测试/灰度(需重启生效)"]
     Q1 -->|"自写NIO"| N2["审计Buffer释放路径:<br/>clear()只重置position/limit,不释放native内存"]
-    Q1 -->|"不确定"| N3["pmap -x PID观察anon块增长<br/>NMT Internal分类对比"]
+    Q1 -->|"不确定"| N3["pmap -x PID观察anon块增长<br/>NMT Other(11+)/Internal(8)对比"]
     N1 --> Q2{"真泄漏还是配额小"}
     Q2 -->|"LEAK日志"| F1["按报告里的access record<br/>找未release的ByteBuf→修复"]
     Q2 -->|"无LEAK,水位合理"| F2["上调MaxDirectMemorySize<br/>或降低单buffer大小"]
@@ -246,32 +248,16 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 
 ## 面试题精选（含追问）
 
-**Q1：七种 OOM 分别是什么？哪些调堆有用哪些没用？**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：heap space（堆满）、GC overhead limit（堆空转前兆）——调堆可能缓解容量型，泄漏型无效；Metaspace 与 Compressed class space（类元数据）——调各自上限或修动态类生成，调堆无用；unable to create new native thread——查线程数与 ulimit/cgroup，与堆无关；Direct buffer memory——调 MaxDirectMemorySize 或修 ByteBuf 释放；Requested array size exceeds VM limit——纯代码 bug，任何参数都救不了。以上七种之外，mmap failed 属 native 申请失败、signal 类属 JVM crash（按 §3.9 的 hs_err + Problematic frame 处理），都不是 OOM 后缀。口诀：先读后缀再定器官，堆外类（thread/direct/native）调堆全是徒劳。
-
-**Q2：HeapDumpOnOutOfMemoryError 的 dump 为什么有时拿不到？（追问：ExitOnOutOfMemoryError 和 CrashOnOutOfMemoryError 选哪个？）**
-
-答：三种情况拿不到：①OOM 发生在 native 申请路径（thread/direct 类），JVM 直接失败没走到 dump 逻辑；②磁盘不够或 HeapDumpPath 不可写；③多个线程连环 OOM 时 dump 竞争或被运维脚本抢先 kill -9。追问：容器环境选 Exit——它以退出码 3 干净退出（os::_exit(3)，不产 core/hs_err），K8s 按策略重建，可与 HeapDumpOnOutOfMemoryError 组合先落盘再退；Crash 则是 core dump（可能数十 GB）+ hs_err，适合需要 native 层证据的疑难杂症，平时开着容易撑爆节点磁盘。
-
-**Q3：线上 Groovy 脚本功能上线一周后 Metaspace 报警，怎么定位和根治？（追问：为什么每个脚本都会生成新类？）**
-
-答：定位三步：①jstat 看 M 列趋势确认持续上涨；②`jcmd GC.class_stats` 或 MAT 按 ClassLoader 分组，看到几百个 GroovyClassLoader 各挂一批 `ScriptXXXX` 类即实锤；③代码审计脚本执行入口。根治：脚本内容做哈希缓存，相同源码复用同一 CompiledClass；Loader 用完显式关闭并解除静态引用；给 MaxMetaspaceSize 设合理上限让问题尽早暴露而非拖到 OOM。追问：Groovy 每次编译都生成新的类名（Script1、Script2…）挂在新建的 GroovyClassLoader 下；类卸载要求 ClassLoader 整体不可达，只要有一个 Script 类还被引用，整个 loader 及其全部元数据都无法回收，于是每跑一次涨一块。
-
-**Q4：unable to create new native thread 时堆内存很充足，为什么？（追问：Xss 调小有什么副作用？）**
-
-答：因为线程创建消耗的是 OS 资源而非堆：每个线程要在进程地址空间映射一块栈（Xss 大小）+ 内核 task_struct 等；限制来自 max user processes/ulimit、cgroup pids.max、pid_max 或剩余可映射内存——堆空闲与此无关。追问：Xss 从 1M 降到 512k 可让同等限额下容纳翻倍线程，但栈变浅后深层递归、深调用链框架（AOP 层叠）更容易 StackOverflowError；正确姿势是先治理线程数（池化复用、虚拟线程），实在降不了再缩栈并压测验证最深栈深。
-
-**Q5：Netty 服务周期性 Direct buffer memory 报错但找不到 LEAK 日志，为什么？（追问：怎么在不升级的情况下增强检测？）**
-
-答：三个可能：①默认 SIMPLE 级别只抽样约 1%，低频泄漏大概率漏报；②泄漏发生在 Pooled allocator 的切片归还路径，检测器只在 GC 回收时才报告，间隔长；③报错可能是瞬时峰值超限（如大流量突刺批量分配），并非泄漏。追问：临时把 `-Dio.netty.leakDetection.level=advanced`（或 paranoid 于灰度实例）加上并保留 access record 输出，同时用 Arthas 在线查 `PlatformDependent.usedDirectMemory()` 观察水位斜率；若确认是突刺型，调大 MaxDirectMemorySize 并给写入侧加背压。
-
-**Q6：为什么说 GC overhead limit exceeded 是 heap space 的前兆而不是独立疾病？**
-
-答：触发条件是 GC 时间占比 >98% 且回收率 <2%，这描述的是「堆里几乎全是活对象」的状态——离真正的 heap space 只差一次分配。两者的 dump 高度相似，根因集也一致（泄漏或容量不足）。区别只是 JVM 在彻底失败前主动拉了个警报：此时介入成本最低（还能响应摘流量、dump），等 heap space 抛出时往往已伴随 FGC 风暴影响全链路。所以看到它应该按 heap space 的完整流程处理，而不是简单调参消音。
+- **Q1 七种 OOM 哪些调堆有用？** 先读后缀定器官：heap/GC overhead 调堆或可缓解容量型；Metaspace/CCS、thread、direct、array size 调堆无用（§3.1 分流表）。mmap failed 与 signal 类不是 OOM 后缀（§3.9）。
+- **Q2 HeapDumpOnOutOfMemoryError 为何有时拿不到？** native 路径 OOM、磁盘/路径不可写、连环 OOM 被抢先 kill（§3.1）。追问：容器选 ExitOnOutOfMemoryError（退出码 3 干净退出、可与 dump 组合），Crash 产 core+hs_err 只适合疑难 native 证据。
+- **Q3 Groovy 上线一周 Metaspace 报警？** jstat M 趋势→MAT/类统计看 GroovyClassLoader 与 Script 类数→脚本哈希缓存、Loader 用完关闭、MaxMetaspaceSize 封顶（§3.3、09 §9.3）。追问：每次编译生成新类挂新 Loader，Loader 不可达才整体回收。
+- **Q4 unable to create new native thread 时堆很充足为何？** 线程耗 OS 资源（栈映射+task_struct），限于 ulimit/cgroup pids/pid_max，与堆无关（§3.5）。追问：Xss 调小容纳更多线程但更易 StackOverflow，先治理线程数再缩栈并压测。
+- **Q5 Netty Direct buffer 报错却无 LEAK 日志？** SIMPLE 只抽样约 1%、检测在 GC 回收时才报、或只是瞬时峰值超限（§3.6、10 §10.5）。追问：临时升 advanced/paranoid（灰度）+ Arthas 查 usedDirectMemory 水位斜率；突刺型调上限+写入背压。
+- **Q6 GC overhead limit 为何是 heap space 前兆？** GC 占比 >98% 且回收 <2% 即「堆里几乎全是活对象」，按 heap space 全流程处理、勿调参消音（§3.7）。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -285,6 +271,14 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 | GC overhead limit | 98%/2% 保护性报警=heap space 前兆，禁用保护等于掩耳盗铃 |
 | array size 超限 | 纯 int 计算溢出 bug，与内存配置无关 |
 | hs_err 五步读法 | 错误头→Problematic frame→线程→内存区→VM_Operation |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 416](https://openjdk.org/jeps/416)（Reimplement Core Reflection with Method Handles，JDK 18：反射重写，支撑 §3.3 反射膨胀条目）
+- OpenJDK Bug Database（bugs.openjdk.org）中正文引用的 JDK- 编号条目
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

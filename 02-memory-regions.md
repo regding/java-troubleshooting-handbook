@@ -2,6 +2,8 @@
 [⬅️ 上一章](01-methodology-toolbox.md) · [📖 返回目录](README.md) · [➡️ 下一章](03-oom-scenarios.md)
 # 02 · JVM 运行时内存区域
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 线程私有：PC 寄存器、虚拟机栈、本地方法栈；线程共享：堆、方法区（JDK8+ 落地为元空间，使用本地内存）、运行时常量池、直接内存。
 > 2. 对象优先在 Eden 分配（TLAB 无锁分配），大对象直入老年代（G1 是 humongous 区），经历一次 Minor GC 年龄+1，动态年龄判定可提前晋升。
@@ -165,7 +167,7 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 - Thread (reserved=XXXMB #threads=N)             # 线程栈总量=Xss×N
 - Code (reserved=XXXMB #segments=N)              # JIT 代码缓存
 - GC (reserved=...)                              # GC 自身数据结构(G1大堆可达数百MB)
-- Internal / Other / Symbol                      # 直接内存等常混在 Internal
+- Internal / Other / Symbol                      # Unsafe.allocateMemory: JDK8 记 Internal,JDK11+ 记 Other（JDK-8199752）
 ```
 
 > 注意：NMT 不统计第三方 native 库（如压缩/图片库、Netty native epoll 等）的 malloc，所以 NMT Total 明显小于 RSS 时，缺口就在「非 JVM native 分配」里——用 pmap 排查（见 10 章）。
@@ -187,32 +189,16 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 
 ## 面试题精选（含追问）
 
-**Q1：JDK 8 为什么用元空间替换永久代？（追问：移除后类卸载的条件变了吗？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：永久代大小受 -XX:MaxPermSize 固定上限约束且调优困难，与堆 GC 耦合（FGC 才回收），字符串常量池在 JDK 7 已先行移入堆；HotSpot 与 JRockit 合并后统一采用 JRockit 的设计，把类元数据放到本地内存（JEP 122），上限就是物理内存，OOM 风险从「固定墙」变成「可观测的水位」。追问：卸载条件本质不变——类加载器存活则其加载的所有类不可卸载，元空间同样只在 ClassLoader 被 GC 后由 GC 清理其元数据；变化的是触发时机，元空间有独立的 high-water-mark 扩容触发 FGC 的机制，不再单纯依赖老年代 FGC。
-
-**Q2：一个对象到底多大？怎么估算一个 HashMap<String, Integer> 放 100 万 entry 的内存？（追问：为什么深堆可能远大于浅堆之和？）**
-
-答：64 位开启压缩指针（默认）下：对象头 12 字节 + 实例数据对齐到 8 字节。HashMap 本身约 48B；table 数组头 16B + 8×容量 B（容量按 2^n 自动扩容，100 万 entry 需要 capacity 2097152 ≈ 16MB）；每个 Node 约 32B×100 万 = 32MB；Integer 缓存外每个 16B；String key 每个约 24B + char[]/byte[]（JDK9+ compact strings 为 byte[]）24B+内容。逐项相加（table 16MB + Node 32MB + Integer 16MB + String 24MB + byte[] 24MB）已达 ≈112MB，故粗算 110~120MB 起；key 内容字节还要另加，长 key 只会更大。追问：retained size 计入「只能经由该对象到达」的所有下游对象，支配树中根节点 retained 可达整个连通域；浅堆只算自身，因此支配节点（如缓存 Map）深堆远大于浅堆，MAT 支配树正是利用这一点找「真凶」。
-
-**Q3：为什么有了 TLAB 还会有分配竞争？什么时候对象不走 TLAB？（追问：JFR 里大量 outside TLAB 事件说明什么？）**
-
-答：TLAB 是 Eden 内线程私有序列，分配只需 bump 指针，无竞争。不走 TLAB 的情形：①对象大于当前 TLAB 剩余空间且大于 TLAB 浪费上限 → 直接在 Eden 共享区慢速分配（CAS）；②大对象超过 TLAB 尺寸上限甚至超过 Eden 可容纳尺寸 → 直入老年代或 humongous。追问：outside TLAB 事件集中出现说明存在大对象高频分配或某线程分配速率畸高——典型如序列化缓冲、批量查询结果集、byte[] 拷贝链路，此时用 JFR 的 allocation 采样定位调用栈即可锁定代码。
-
-**Q4：栈帧里都有什么？局部变量表过大有什么影响？（追问：StackOverflowError 和 unable to create new native thread 的区别？）**
-
-答：栈帧含局部变量表、操作数栈、动态链接、返回地址。局部变量表在编译期确定，方法参数与大数组索引等会加大槽位数量；递归深、单帧大的场景会更快耗尽 -Xss。追问：StackOverflowError 是单个线程的栈深度超限（-Xss 太小或递归失控），通常不影响其他线程；unable to create new native thread 是进程地址空间/OS 层面无法再建线程（ulimit、cgroup pids、内核 pid 上限、内存不足以映射栈），是系统级资源耗尽，处理方向完全不同（降线程数 vs 调 ulimit/cgroup），详见 03 章。
-
-**Q5：CodeCache 是干什么的？满了会发生什么？（追问：怎么预防？）**
-
-答：存 JIT（C1/C2）编译后的本地代码、stub 与内联缓存。满后 JVM **不会抛错**，而是停止后续编译并逐步退化为解释执行，性能断崖式下跌，日志只有少量 warning，极易误判为「业务变慢」。追问：预防三招：①保留分层编译（不要禁用 TieredCompilation）；②预留足够 ReservedCodeCacheSize（分层编译默认 240MB，万级类大应用适当上调）；③监控 code cache 水位，同时排查是否被 codecache 冲击型负载（海量小方法热编译）打爆，必要时用 -XX:-TieredCompilation 减半需求（牺牲峰值性能）。
-
-**Q6：直接内存属于运行时数据区吗？JVM 会管理它吗？（追问：为什么 NIO 要用它？）**
-
-答：《Java 虚拟机规范》定义的运行时数据区不含直接内存，它属于 NIO 引入的「堆外扩展」，受 `-XX:MaxDirectMemorySize` 约束。JVM 部分托管：DirectByteBuffer 通过 Cleaner 在 GC 时回收关联的 native 内存（公开 API 无显式 release，`ByteBuffer.clear()` 只重置 position/limit、不释放 native 内存；确需显式释放只能走 `Unsafe.invokeCleaner` 等内部 API），但如果 Buffer 对象本身被引用长期持有，native 内存就一直不释放——GC 看不到它的压力，只有 RSS 在涨。追问：避免堆外→堆内的双向拷贝（socket 写出堆内 byte[] 需先拷到临时直接内存），零拷贝语义下性能更高；代价是要自己管理生命周期，泄漏后 NMT/pmap 才能看到，比堆内难排查得多，详见 10 章。
+- **Q1 JDK 8 为何元空间替永久代？** 类元数据入本地内存（JEP 122），摆脱 MaxPermSize 固定墙与堆 GC 耦合（§2.1、09 §9.2）。追问：类卸载条件不变（ClassLoader 不可达才卸），元空间有 high-water-mark 触发 FGC 机制。
+- **Q2 对象多大？HashMap 100 万 entry 估算？** 压缩指针下对象头 12B、对齐 8B；逐项粗算 table≈16MB+Node≈32MB+Integer≈16MB+String/byte[]≈48MB，约 110~120MB 起、key 内容另加（§2.3）。追问：retained 计入仅经该对象可达的全部下游，支配节点深堆远大于浅堆（04 §4.4）。
+- **Q3 有 TLAB 为何还有分配竞争？** 大对象超 TLAB 剩余/上限走 Eden 共享区 CAS 或直入老年代/humongous（§2.3）。追问：JFR outside TLAB 集中出现=大对象高频分配，用 allocation 采样定位调用栈。
+- **Q4 栈帧里有什么？** 局部变量表、操作数栈、动态链接、返回地址；单帧大/递归深更快耗尽 -Xss（§2.1）。追问：StackOverflowError 是单线程栈深超限，unable to create new native thread 是 OS 资源耗尽，处理方向不同（03 §3.5）。
+- **Q5 CodeCache 满了会怎样？** 不抛错，停编译退化解释执行、性能断崖（§2.1）。追问预防：保留分层编译、ReservedCodeCacheSize 给足（分层默认 240MB）、监控水位。
+- **Q6 直接内存属运行时数据区吗？** 不属规范定义的数据区，受 MaxDirectMemorySize 约束、Cleaner 兜底回收（§2.1、10 章）；`ByteBuffer.clear()` 不释放 native 内存。追问：NIO 用它免堆内外拷贝，代价是生命周期自管。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -226,6 +212,14 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 | CodeCache 满 | 不报错、静默关编译、性能悬崖，监控水位而非等报错 |
 | 区域分流 | 先判区域（堆/元/堆外）再进对应章节，方向错全错 |
 | 逃逸分析 | 标量替换可消除小对象堆分配，是优化不是保证 |
+
+
+## 本章出处
+
+- Oracle《Java Virtual Machine Specification》运行时数据区章节（docs.oracle.com）
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 122](https://openjdk.org/jeps/122)（Metaspace）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

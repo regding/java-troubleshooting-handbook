@@ -2,6 +2,8 @@
 [⬅️ 上一章](06-gc-tuning.md) · [📖 返回目录](README.md) · [➡️ 下一章](08-thread-lock.md)
 # 07 · CPU 飙高：定位四步法与高频根因
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 先分清 `us`（应用+GC，含用户态自旋 CAS/pause）/`sy`（内核：系统调用/futex 唤醒/上下文切换）/`wa`（IO 等待）：us 高走「top -Hp → printf 十六进制 → jstack 对号」标准链路；sy 高查上下文切换与系统调用。
 > 2. jstack 单帧不可信——线程栈时刻在变，**三连拍（间隔 5s）对比**或直接 async-profiler 火焰图才有统计意义。
@@ -131,6 +133,7 @@ perf top -p $PID         # 内核符号占比(需权限)
 Java 侧常见根因：
 - **大量线程阻塞唤醒**：连接池/锁竞争激烈，park/unpark 频繁——表现为 cs 数十万/秒，jstack 见大量 WAITING/BLOCKED（转 08 章）；
 - **io 密集小包读写**：未用缓冲流，每字节一次 syscall；
+- **`wa`（iowait）高而 us/sy 不高**：不是 CPU 问题，是磁盘 IO 等待——load 含 D 状态线程会虚高。转 [15 章 · 磁盘 IO 与文件描述符](15-disk-io-fd.md) 用 `iostat -xz 1` 看 await/%util 定性（丢弃首行），不要在本章路径里加线程/加核。
 - **Netty/NIO epoll 空转 bug**：老版本 JDK 的 epoll 空轮询问题（select 一直立即返回），特征是单核 100% 且栈顶在 epoll 等待帧（JDK8 为 `sun.nio.ch.EPollArrayWrapper.epollWait`，新版为 `sun.nio.ch.EPoll.wait`；不存在 `EPollArrayWait` 这个类，照抄 grep 搜不到）——升级 JDK，并靠 Netty 的 Selector 自动重建止血（见 Q4）。
 
 ---
@@ -150,32 +153,16 @@ Java 侧常见根因：
 
 ## 面试题精选（含追问）
 
-**Q1：线上一个 Java 进程 CPU 100%，说出你的完整排查步骤。（追问：如果是偶发的怎么抓？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：①top 确认是 us 还是 sy；②top -H 找最忙 TID，printf 转 16 进制；③jstack 三连拍按 nid 对号，看栈顶定性：正则包→回溯，业务循环→死循环/复杂度，GC 线程→转 GC 路径，栈不定→async-profiler 火焰图采样 30 秒看平顶；④sy 高则 vmstat/pidstat 看上下文切换与中断，结合 jstack 的 BLOCKED 分布判断锁竞争。追问：偶发 CPU 尖刺抓不住现场——三层兜底：监控侧配置秒级采集 top -H 快照的告警联动脚本；常驻 JFR（default 档）事后回放 ExecutionSample；async-profiler 定期循环采样落盘（如 `asprof -d 300 -e cpu -f /tmp/cpu-$(date +%H%M).html $PID`），出事后翻对应时间片。
-
-**Q2：为什么嵌套量词的正则会指数回溯？举例并给出安全改法。（追问：JDK 有没有原生防护？）**
-
-答：NFA 引擎遇到 `(a+)+` 会为「这串 a 怎么分组」枚举所有切分方式，匹配失败的输入让全部组合试完才放弃，路径数随 a 的个数呈 2^n。例：`"(a+)+$".matches("aaaaaaaaaaaaaaaaaaaaaaaaaaX")` 单线程可烧数分钟。安全改法：消除嵌套——本例直接 `a+$`；用占有量词 `a++` 或原子组 `(?>a+)` 阻止交还字符（JDK 支持 possessive quantifier 与 atomic group）；或换 RE2J 线性引擎处理用户可控输入。追问：JDK 没有全局回溯步数限制开关（不像 .NET 的 Timeout）；防护靠输入校验、超时隔离与代码评审清单，这也是为什么安全编码规范把正则 DoS（ReDoS）列为独立检查项。
-
-**Q3：CPU 高但 jstack 里所有业务线程都 WAITING，可能是什么？（追问：怎么确认是 GC？）**
-
-答：业务线程等待而 CPU 满，消耗者必然是 JVM 自身线程：GC 工作线程（并行回收/并发标记）、JIT 编译线程、VM Thread（偏向锁撤销等 VM 操作）。也可能是有线程在做 native 计算（JNI）不在 Java 栈体现。追问：三步确认 GC：①top -H 看 CPU 高的线程名是否带 GC/Compiler 字样；②jstat -gcutil 同步采样，若 YGC/FGC 计数狂跳即实锤；③GC 日志对齐时间戳。确认后转 GC 路径：通常是分配速率异常或内存即将耗尽引发的回收风暴，治内存而非治 CPU。
-
-**Q4：什么是 JVM 的 epoll 空轮询 bug？现象和处理？（追问：为什么它只发生在部分机器上？）**
-
-答：JDK NIO 的老 bug：内核事件丢失后 select/poll 立即返回 0 且无事件可处理，Selector 进入空转，单核 100%，栈顶为 epoll 等待帧（JDK8 `sun.nio.ch.EPollArrayWrapper.epollWait`，新版 `sun.nio.ch.EPoll.wait`），伴随 Selector 重建日志。处理：升级到修复版 JDK（8 高版本已修大部分）；Netty 侧靠 Selector 自动重建止血（`-Dio.netty.selectorAutoRebuildThreshold` 调阈值）——注意 `io.netty.noKeySetOptimization` 默认就是 false，显式设 false 是空操作、不是修复。追问：与内核版本、epoll 实现差异、网卡中断亲和性都相关，特定内核+特定负载（大量连接快速建立关闭）才触发，所以只在部分机器复现——这也是「测试环境好好的，线上某台机器抽风」的经典来源之一。
-
-**Q5：火焰图怎么看？横轴纵轴各是什么？（追问：为什么颜色不重要？）**
-
-答：横轴是采样占比（越宽该调用栈占用 CPU 时间越多；横轴按函数名字母序合并同名栈、无时间含义，不要按左右位置读先后），纵轴是调用栈深度（**底部是 caller/入口，向上是 callee**，栈顶平顶才是热点）；找「平顶」——又宽又顶部平坦的火苗意味着大量样本停在同一个函数，即热点。颜色默认按包名哈希区分，无性能含义。追问：因为宽度才携带信息，颜色只是视觉分隔；如果按「热度着色」反而诱导按颜色下结论，所以主流实现刻意用无语义配色。分析口诀：先找最宽的山谷（入口），再找谷里的平顶（热点），最后对照源码判断是否可优化。
-
-**Q6：上下文切换多少算异常？Java 服务怎么降低 cs？（追问：voluntary 和 nonvoluntary 的区别说明什么？）**
-
-答：健康参考：空闲系统几百/秒，普通服务数千至数万/秒；单机数十万/秒基本可判定竞争异常。降低手段：减少线程数（池化合理配置）、缩小锁粒度或换无锁结构、避免频繁 park/unpark 的设计（如用队列批处理代替逐条唤醒）、绑核减少迁移。追问：voluntary 是主动让出（等锁/IO/sleep），多说明等待资源；nonvoluntary 是时间片用尽被内核抢占，多说明计算密集或多线程超额争抢 CPU——前者查锁与 IO，后者查 CPU 配额与线程数是否超过核数太多。
+- **Q1 CPU 100% 完整步骤？** 分 us/sy→top -H 找 TID 转十六进制→jstack 三连拍按 nid 定性→不定则火焰图（§7.1）。追问偶发：告警联动秒级快照、JFR 常驻回放、async-profiler 定期采样落盘翻时间片。
+- **Q2 嵌套量词为何指数回溯？** `(a+)+` 枚举全部分组切分，失败输入试完 2^n 路径（§7.3）；改法消嵌套、占有量词/原子组、RE2J。追问：JDK 无全局回溯步数开关，靠输入校验/超时隔离/评审清单防 ReDoS。
+- **Q3 CPU 高但业务线程全 WAITING？** 消耗者在 JVM 自身线程（GC/JIT/VM Thread）或 JNI native 计算（§7.2）。追问确认 GC：top -H 线程名、jstat 计数狂跳、GC 日志对齐，治内存而非 CPU。
+- **Q4 epoll 空轮询 bug？** 事件丢失后 select 立即返回 0 空转、单核 100%、栈顶 epoll 等待帧（§7.2）；升级 JDK、Netty Selector 自动重建止血，`noKeySetOptimization` 设 false 是空操作。追问只在部分机器：与内核/epoll 实现/连接 churn 负载相关。
+- **Q5 火焰图怎么看？** 横轴采样占比（字母序合并、无时间含义），纵轴栈深（底部 caller、向上 callee、平顶是热点）（01 §1.8）。追问颜色无语义、只是视觉分隔，宽度才携带信息。
+- **Q6 上下文切换多少异常、怎么降？** 单机数十万/秒基本异常；降线程数、缩锁粒度、批处理减唤醒、绑核（§7.6）。追问：voluntary 多查锁/IO，nonvoluntary 多查 CPU 配额与线程超额。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -189,6 +176,14 @@ Java 侧常见根因：
 | epoll 空转 | 单核满+epollWait 栈顶+Selector 异常，升级 JDK/Netty |
 | cs 异常阈值 | 数十万/秒必查；voluntary 查锁 IO，nonvoluntary 查配额 |
 | 容器前提 | 先排除 cgroup throttling 再进应用排查（10 章） |
+
+
+## 本章出处
+
+- [async-profiler](https://github.com/async-profiler/async-profiler)
+- [Arthas 官方文档](https://arthas.aliyun.com/)
+- Linux man-pages：top/pidstat/vmstat（man7.org）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

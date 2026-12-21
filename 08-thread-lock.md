@@ -2,6 +2,8 @@
 [⬅️ 上一章](07-cpu-hot.md) · [📖 返回目录](README.md) · [➡️ 下一章](09-classloading-metaspace.md)
 # 08 · 线程与锁问题：死锁、线程池与假死全解
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 线程类问题的第一现场是**线程 dump 三连拍**（间隔 5 秒连抓 3 次）：单帧是照片，三连拍才是录像，看的是**状态演化**而不是快照。
 > 2. Java 线程状态只有 6 种。`BLOCKED` 密集=锁竞争；`WAITING on condition`=等资源（连接池/队列/下游）；栈顶 `socketRead0` 却标 RUNNABLE=在等 IO，不是真在跑。
@@ -228,6 +230,12 @@ flowchart TD
 
 ---
 
+### 8.7 虚拟线程不在本章视野内（JDK 21+）
+
+本章全部手段（jstack 三连拍、`Thread.print -l`、线程名统计）只覆盖**平台线程**。服务若已启用虚拟线程（JDK 21+），parked 的虚拟线程不在传统 dump 里：jstack 线程很少不代表没请求在跑，carrier 栈顶也不能当请求栈读。虚拟线程的现场抓取（`Thread.dump_to_file -format=json`）、pinning 与 carrier 饥饿、连接池配合，见 [14 章 · 虚拟线程排查](14-virtual-threads.md)；假死时双份抓现场（本章传统 dump + 14 章 JSON dump）再处置。
+
+---
+
 ## 常见误区
 
 | 误区 | 正确认知 |
@@ -245,36 +253,17 @@ flowchart TD
 
 ## 面试题精选（含追问）
 
-**Q1：线上服务突然大面积接口超时，你怎么用线程 dump 定位？（追问：怎么判断是不是死锁？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：先保现场：连抓 3 次 `jstack -l`（间隔 5s）+ top -Hp + jstat 排除 GC。然后三步读 dump：①看文件尾部有没有 `Found one Java-level deadlock`，有则直接读环路修复；②统计线程状态分布，BLOCKED 集中在同一锁地址→锁竞争热点，WAITING 集中在连接池→资源耗尽；③看池 worker 线程栈顶：socketRead0=下游拖挂，业务方法=流量真涨了。追问：jstack 自动检测两类死锁——monitor（synchronized）与 ownable synchronizers（ReentrantLock/AQS）；但注意它检不出活锁、饥饿和数据库行锁死锁，后者要看 `SHOW ENGINE INNODB STATUS`。
-
-**Q2：ThreadPoolExecutor 的执行顺序是什么？为什么阿里规范禁止使用 Executors 创建线程池？（追问：corePoolSize=0 时任务一定进队列吗？）**
-
-答：core → 队列 → max → 拒绝策略四步：来任务先起 core 线程；core 满了排队；队列满才扩到 max；max 满执行拒绝策略。禁令原因：newFixedThreadPool/newSingleThreadExecutor 用无界 LinkedBlockingQueue，堆积可致 OOM 且 max/拒绝策略形同虚设；newCachedThreadPool 最大 Integer.MAX_VALUE 可能创建海量线程。所以手动 new 并显式给出有界队列+命名 ThreadFactory+合适拒绝策略。追问：不一定——`execute()` 只在 `workerCount < corePoolSize` 时才新建核心线程。core=0 时该条件不成立，任务先 `offer` 入队：**core=0 + 无界队列 ⇒ 任务入队但没有任何 worker 消费，永远不会执行**；**core=0 + SynchronousQueue（offer 必失败）⇒ 入队失败才扩容到 max 创建非核心线程**；core=0 + 有界未满队列同样只入队不执行。`prestartAllCoreThreads()` 在 core=0 时启动的是 0 个线程，「提交时会先创建一个线程直接执行」的说法是错的。
-
-**Q3：synchronized 和 ReentrantLock 怎么选？说下锁升级过程。（追问：偏向锁为什么被废弃？）**
-
-答：默认 synchronized（简单、JIT 协同优化好、不用操心 unlock）；需要 tryLock 超时、可中断获取、公平性、多 Condition 时用 ReentrantLock。锁升级：无锁→偏向锁（单线程重入只比对 ThreadID）→轻量级锁（CAS 自旋）→重量级锁（OS mutex 阻塞），升级不可逆。追问：偏向锁的撤销需要等全局安全点且批量撤销逻辑复杂，在现代高并发应用里收益为负，维护成本高于性能收益，故 JEP 374 在 JDK 15 默认禁用并标记废弃（JDK 18 相关代码进一步清理）——答题时不要再用「开偏向锁提速」的旧结论。
-
-**Q4：什么是线程饥饿？和死锁、活锁的区别？（追问：线程池里怎么发生饥饿？）**
-
-答：死锁=双方持锁互等，永久停止；活锁=线程不停让步重试但没有进展（像两人走廊互相让路），CPU 在烧但无进展；饥饿=低优先级/ unlucky 线程长期拿不到资源但系统整体还在动。追问：经典形态是「池中任务又向同一个池提交子任务并等待结果」——父任务占满所有 worker，子任务永远排不上队（thread starvation deadlock）。解法：父子任务拆到不同池，或改用 CompletableFuture 组合/composition 而不是池内嵌套 get。
-
-**Q5：服务假死了，jstack 能抓但看不出明显 BLOCKED，还有哪些可能？（追问：安全点是什么？怎么确认？）**
-
-答：按栈顶分流：①大量 socketRead0 无超时挂下游（最常见）；②连接池 park 耗尽；③都在 `Object.wait()` 等永不到来的 notify；④安全点长时间停顿——所有线程其实停在 safepoint 等 VM 操作完成，dump 里线程状态「看起来正常」；⑤jstack 能抓说明 JVM 还活着但 VM 层可能半挂死（G1 巨型对象回收/swap 颠簸）。追问：安全点是所有线程都到达「栈一致状态」的停顿点，GC、偏向锁撤销、deoptimization 都需要；确认手段：`-Xlog:safepoint`（JDK9+）或 JFR 的 Safepoint Begin/End 事件，看哪类操作（如 RevokeBias/Cleanup）耗时；时间很长就转 GC 章（06）排查。
-
-**Q6：如何设计一个生产级线程池？（追问：动态调整怎么实现？）**
-
-答：五要素：①手动 ThreadPoolExecutor，有界队列（长度=可接受秒级延迟×吞吐）；②拒绝策略按业务语义选（核心链路 Abort 快速失败+上层兜底，可容忍丢失的 DiscardOldest 要谨慎）；③命名 ThreadFactory 利于 dump 分析；④埋点活跃数/队列深度/完成数接入 Micrometer；⑤参数放配置中心支持热更。追问：setCorePoolSize/setMaximumPoolSize 运行时即时生效（扩容会预热线程，缩容多余空闲线程逐步退出）；开源实现如美团的 DynamicTp、 Hippo4j 都是这个思路的产品化；配合压测确定基线，避免拍脑袋。
-
-**Q7：一个接口偶发 30 秒超时，其余正常，怎么查？（追问：如果日志显示连接池 acquire 等待超时呢？）**
-
-答：长尾问题优先怀疑「个别请求撞上独占资源」：①Arthas trace 该接口各子调用耗时，锁定慢在哪一段；②若慢在 DB/Redis，查对应连接池监控（active 是否顶格、等待队列）；③抓 dump 看 WAITING 线程 park 在哪个池对象上；④核对是否有定时任务周期性占用连接/锁（毛刺时间点对齐 crontab）。追问：acquire timeout 说明连接池供不应求——三种可能：池太小、慢 SQL 占用时间长、连接泄漏慢性损耗。对症：扩池只是缓解，重点是压 SQL 耗时 + 开 leak detection 找泄漏点；同时把 acquire timeout 从无限改为有限值，快速失败保护上游。
+- **Q1 大面积超时怎么用线程 dump 定位？** 三连拍 `jstack -l`+top+jstat，读死锁段、状态分布、worker 栈顶（§8.2、§8.6）。追问：jstack 检 monitor 与 ownable synchronizers 死锁，检不出活锁/饥饿/DB 行锁（看 `SHOW ENGINE INNODB STATUS`）。
+- **Q2 线程池执行顺序、为何禁 Executors？** core→队列→max→拒绝；Executors 无界队列/无限线程两宗罪（§8.3）。追问 core=0：任务先入队、无 worker 则永不执行（无界/有界未满队列），SynchronousQueue 入队失败才扩容。
+- **Q3 synchronized vs ReentrantLock、锁升级？** 默认 synchronized，需 tryLock/可中断/公平/多 Condition 才用 Lock；升级无锁→偏向→轻量→重量不可逆（§8.1）。追问偏向锁废弃：撤销需安全点、现代高并发收益为负，JEP 374 于 JDK 15 默认禁用。
+- **Q4 饥饿 vs 死锁 vs 活锁？** 死锁互等停、活锁让步无进展、饥饿长期拿不到资源（§8.2、§8.3）。追问池内饥饿：父任务占满 worker 又向同池提交子任务等待，拆池或改组合式异步。
+- **Q5 假死但无明显 BLOCKED？** 按栈顶分流：socketRead0 挂下游、连接池耗尽、wait 永不到来、安全点长停顿、swap 颠簸（§8.6）。追问安全点确认：`-Xlog:safepoint`/JFR Safepoint 事件，权威讲解见 05 §5.3。
+- **Q6 生产级线程池设计？** 有界队列、拒绝策略按语义、命名工厂、埋点、配置热更（§8.3）。追问动态调整：setCore/MaximumPoolSize 即时生效，DynamicTp/Hippo4j 是其产品化。
+- **Q7 单接口偶发 30 秒超时？** 长尾先疑独占资源：trace 分段、连接池监控、dump 看 park 对象、定时任务对齐（§8.6）。追问 acquire timeout：池小/慢 SQL/连接泄漏三因，扩池只是缓解，acquire timeout 改有限值快速失败。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -291,6 +280,14 @@ flowchart TD
 | 假死本质 | 所有工作线程被同一事件挂住；socketRead0 无超时与连接池耗尽占大头 |
 | 外呼铁律 | 所有远程调用显式 connect+read 超时；连接池配 leak detection |
 | 安全点停顿 | 线程「看似正常」实则全体停在 safepoint；-Xlog:safepoint/JFR 确认 |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 374](https://openjdk.org/jeps/374)（偏向锁废弃）
+- 阿里《Java 开发手册》线程池规约
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

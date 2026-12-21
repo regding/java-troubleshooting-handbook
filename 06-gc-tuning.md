@@ -2,6 +2,8 @@
 [⬅️ 上一章](05-gc-fundamentals.md) · [📖 返回目录](README.md) · [➡️ 下一章](07-cpu-hot.md)
 # 06 · GC 问题定位与调优实战
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. GC 问题三大症状：**YGC 频繁**（分配速率问题）、**FGC 频繁**（老年代/元空间问题）、**单次停顿长**（大堆 Full GC / G1 混收 / Humongous）。先归类再调参，方向错全错。
 > 2. 调优第一原则：**先看分配速率再看堆参数**——分配速率过高时任何收集器都救不了，治理对象创建才是根。
@@ -168,7 +170,7 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 
 ### 6.6 ZGC 专项要点
 
-- **确认分代模式**：JDK21 的分代 ZGC 仍需显式 `-XX:+ZGenerational`（JEP 439，该版本默认还是非分代）；JDK23 起分代成为默认且该参数废弃（JEP 474，JDK24+ 移除非分代）；JDK17 只有非分代版本，吞吐损失明显；
+- **确认分代模式**：JDK21 的分代 ZGC 仍需显式 `-XX:+ZGenerational`（JEP 439，该版本默认还是非分代）；JDK23 起分代成为默认且该参数废弃（JEP 474，JDK24+ 移除非分代，见 [13 章附录](13-appendix-references.md)）；JDK17 只有非分代版本，吞吐损失明显；
 - 关键参数少而精：JDK21 用 `-XX:+UseZGC -XX:+ZGenerational`，JDK23+ 只需 `-XX:+UseZGC`；堆给足——ZGC 以空间换延迟，建议 Xmx 为工作集 2~3 倍；
 - 停顿仍偶发毫秒级时的排查点：`-Xlog:gc*` 看 `Pause Mark Start/End`、`Pause Relocate Start` 三段耗时；Load Barrier 开销体现在用户线程变慢而非停顿数字里；
 - 容器内注意 ZGC 的元数据内存会让 RSS 显著高于 Xmx，RSS 公式要放大预估（见 10 章）。
@@ -201,32 +203,16 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 
 ## 面试题精选（含追问）
 
-**Q1：线上 YGC 每分钟 30 次，怎么优化？（追问：为什么加大新生代后 YGC 反而变慢了？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：三步走：①jstat -gcutil 算分配速率=Eden÷间隔，判断是流量合理增长还是异常热点；②异常热点用 JFR Allocation 采样/火焰图锁定代码（常见：循环拼串、重复 Pattern.compile、反复 new ObjectMapper）；③治理后仍高则加大 Eden 减少频率，同时盯单次 YGC 停顿是否可接受。追问：新生代变大后需要复制的存活对象可能没变多，但扫描范围与卡表维护变大，且 Survivor 同比变大后对象在 Survivor 间来回复制次数增多——若大部分对象其实活不过一轮，更大的新生代只是把同样的复制成本攒到一次做，表现为频率降了但单次更慢；正确目标是「频率×单次成本」最小化，不是单一指标最优。
-
-**Q2：FGC 频繁但 dump 显示没有明显泄漏大户，可能是什么？（追问：DisableExplicitGC 有什么风险？）**
-
-答：五个方向逐一排除：①元空间触顶连带 FGC（jstat M 列）；②System.gc() 显式调用（RMI 定时任务/JNI 库/业务代码），gc log cause 字段直接可见；③提前晋升——Survivor 太小或动态年龄判定导致年轻代存活大量涌入老年代，特征是 YGC 后 O 列跳升明显；④堆容量确实不足（流量涨了），FGC 后能回落但水位整体抬升；⑤碎片化（CMS 时代）或 G1 humongous 占用导致「看着满」。追问：风险在于 NIO 的 Bits.reserveMemory 在直接内存超限时靠主动 System.gc() 触发 Cleaner 回收堆壳；禁掉后该路径失效，Direct buffer memory OOM 概率大增——必须配合充足的 MaxDirectMemorySize 并排查调用方。
-
-**Q3：G1 出现 to-space exhausted 怎么处理？（追问：G1ReservePercent 为什么能预防？）**
-
-答：含义是疏散（evacuation）时预留空间耗尽，本次 Young/Mixed GC 升级为 Full GC（历史上退化为串行）。处理顺序：①查 humongous 是否泛滥（连续 Region 吃掉预留），治理大对象；②看并发标记是否滞后于晋升——降低分配速率或提前启动并发周期；③上调 G1ReservePercent（默认 10%）扩大预留。追问：G1 的疏散是「先拷到新 Region 再释放旧的」，必须持有目标空间；ReservePercent 就是从堆里划出的应急缓冲池，to-space exhausted 本质是这块空间+自由 Region 同时枯竭——扩大它等于给洪峰留泄洪区，代价是常态可用堆变小，需权衡。
-
-**Q4：怎么从日志判断「停顿是 GC 引起的」还是「别的原因卡顿」？（追问：安全点日志怎么看？）**
-
-答：对齐三个时间轴：应用慢请求时间戳、GC 停顿区间、STW 总时长（含非 GC STW）。GC 停顿解释不了的长尾就是别的 STW：安全点等待、偏向锁批量撤销、类加载/反优化。追问：JDK9+ 用 `-Xlog:safepoint` 看安全点停顿分解；GC cause 在 `-Xlog:gc` 行括号里直接可见；JFR 的 `jdk.SafepointBegin`/`jdk.SafepointWait` 事件可视化更直观，对长等待时段的线程栈快照一抓一个准。
-
-**Q5：给出你接手一个新服务的 GC 配置基线与观察指标。（追问：什么时候考虑升级 JDK 版本而不是继续调参？）**
-
-答：基线：Xms=Xmx（防伸缩抖动）、G1 默认收集器 + MaxGCPauseMillis=200、开统一 GC 日志轮转、HeapDumpOnOutOfMemoryError 兜底、容器按 12 章 MaxRAMPercentage 基线。观察一周后按症状迭代：分配率高→治理热点；Mixed 长→humongous 治理；YGC 频繁→Eden 校准。指标：停顿分布（P99/P999）、YGC 间隔、晋升速率、FGC 归因分布、总 STW 占比。追问：三类信号时升级优于调参：①需要的特性只在新版存在（分代 ZGC、虚拟线程）；②当前版本有已知 GC bug 且修复在新版；③同硬件新版基准性能显著更高。升级前压测回归，重点验证停顿分布而非吞吐均值。
-
-**Q6：为什么 ZGC 推荐堆给到工作集 2~3 倍？（追问：这和它的并发整理机制有什么关系？）**
-
-答：ZGC 几乎全程并发，整理期间新旧两份对象共存（搬迁未完成时原位置与新位置都占内存），加上浮动垃圾与标记期间的新分配，瞬时峰值占用可达工作集两倍以上；堆不足会触发分配停顿（Allocation Stall）反而伤延迟。追问：读屏障自愈机制允许用户线程读到「已搬迁但引用未更新」的对象并当场修复，这要求搬迁采取「先复制后清源」的乐观策略——空间冗余正是这个策略的安全边际；G1 的疏散同理但以 Region 粒度控制节奏，ZGC 粒度更细所以对余量更宽容，但底线同样是不能没有余量。
+- **Q1 YGC 每分钟 30 次怎么优化？** 先算分配速率分清流量增长还是异常热点，热点用 JFR/火焰图锁定，再校准 Eden（§6.2）。追问加大新生代 YGC 变慢：扫描/卡表与 Survivor 复制成本上升，目标是「频率×单次成本」最小。
+- **Q2 FGC 频繁但无泄漏大户？** 逐一排除元空间触顶、System.gc()、提前晋升、容量不足、humongous/碎片（§6.3）。追问 DisableExplicitGC 风险：断 DirectByteBuffer 的 System.gc() 兜底，权威讲解见 10 §10.5。
+- **Q3 G1 to-space exhausted 怎么处理？** 疏散预留耗尽升级 FGC；治 humongous、并发标记滞后、上调 G1ReservePercent（默认 10%）（§6.5）。追问：ReservePercent 是疏散应急缓冲，扩大它以常态可用堆变小为代价。
+- **Q4 停顿是 GC 还是别的卡顿？** 对齐慢请求、GC 停顿、STW 总时长三时间轴，解释不了的长尾查安全点/偏向锁撤销/反优化（§6.4）。追问：`-Xlog:safepoint` + JFR `jdk.SafepointBegin/Wait`，cause 在 `-Xlog:gc` 行括号里。
+- **Q5 新服务 GC 基线与指标？** Xms=Xmx、G1+MaxGCPauseMillis=200、GC 日志轮转、OOM dump、容器基线见 12 章；指标看停顿分位数/YGC 间隔/晋升速率/FGC 归因（§6.1、§6.7）。追问升级 JDK 信号：需新特性、已知 GC bug 修复在新版、同硬件基准显著更高，升级前压测停顿分布。
+- **Q6 ZGC 为何堆给工作集 2~3 倍？** 并发整理新旧对象共存+浮动垃圾，堆不足触发 Allocation Stall（§6.6）；空间冗余是「先复制后清源」的安全边际。
 
 ---
-
 ## 考点速查表
 
 | 考点 | 一句话要点 |
@@ -241,6 +227,14 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 | swap 干扰 | si/so 非零=缺页拖慢 GC；swappiness=1 或关 swap |
 | ZGC 空间换延迟 | 堆=工作集 2~3 倍；不足触发 Allocation Stall |
 | 单变量原则 | 一次只改一个参数，观察一个完整业务周期再迭代 |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 374](https://openjdk.org/jeps/374)、[JEP 439](https://openjdk.org/jeps/439)、[JEP 474](https://openjdk.org/jeps/474)
+- [GCEasy](https://gceasy.io/)（GC 日志分析工具，上传日志前注意合规，见正文警告）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

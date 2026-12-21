@@ -2,6 +2,8 @@
 [⬅️ 上一章](09-classloading-metaspace.md) · [📖 返回目录](README.md) · [➡️ 下一章](11-production-cases.md)
 # 10 · 堆外内存与容器环境：DirectBuffer、Netty 与 K8s
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 堆外问题三症状：**RSS 远大于 Xmx**、`Direct buffer memory` OOM、容器里被 OOMKilled(137)——共同点是「堆看着健康，进程却死了」。
 > 2. 进程内存 = **堆 + 元空间 + 线程栈 + CodeCache + GC 开销 + DirectBuffer/Netty 堆外 + JNI**。设 `-Xmx=容器 limit` 必死，堆外全家桶没留位置。
@@ -55,14 +57,14 @@ while true; do ps -o rss=,etime= -p $PID; sleep 60; done | tee rss-growth.log
 ```bash
 jcmd $PID VM.native_memory summary
 # 关键看这几行与历史基线对比:
-#   Internal / Other (DirectBuffer 计入这里)
+#   Other / Internal (Unsafe.allocateMemory: JDK11+ 记 Other,JDK8 记 Internal,JDK-8199752)
 #   Class (元空间)
 #   Thread (栈)
 #   Code (JIT)
 # diff 模式看增量:jcmd PID VM.native_memory baseline 后过段时间再 diff
 ```
 
-> 注意：Netty 池化分配走 `Unsafe.allocateMemory`，**会被 NMT 记账**（Internal 分类），RSS 涨时 Internal 通常会涨——Internal 不动不能排除 Netty，要结合 usedDirectMemory 判读；NMT 真正看不到的是 JNI 自行 malloc/mmap 的内存。NMT 干净而 RSS 涨 = 嫌疑转向 JNI/native 库。
+> 注意：Netty 池化分配走 `Unsafe.allocateMemory`，**会被 NMT 记账**，但分类随版本变：**JDK8 记 Internal，JDK11+ 记 Other**（JDK-8199752）。判据是看 Other（11+）/Internal（8）是否随 RSS 同涨，并结合 NMT detail 栈里的 `Unsafe_AllocateMemory0`/`DirectByteBuffer` 与 usedDirectMemory 判读——只盯 Internal 在 11+ 会误排除 Netty。NMT 真正看不到的是 JNI 自行 malloc/mmap 的内存；NMT 干净而 RSS 涨 = 嫌疑转向 JNI/native 库。
 
 **第三步：pmap 地址空间画像**
 
@@ -77,7 +79,7 @@ pmap -x $PID | sort -k3 -rn | head -20   # 按 RSS 排序找大块匿名内存
 
 | 嫌疑 | 特征 | 抓捕手段 |
 |------|------|---------|
-| DirectBuffer 泄漏 | NMT Internal/Other 增长；`Bits.reserveMemory` 相关栈 | MAT dump 查 `java.nio.DirectByteBuffer` 实例总量与保留对象 |
+| DirectBuffer 泄漏 | NMT Other（JDK11+）/Internal（JDK8）增长，detail 栈见 `Unsafe_AllocateMemory0`/`DirectByteBuffer`；`Bits.reserveMemory` 相关栈 | MAT dump 查 `java.nio.DirectByteBuffer` 实例总量与保留对象 |
 | Netty ByteBuf 泄漏 | Netty 应用；PooledByteBufAllocator | `-Dio.netty.leakDetection.level=paranoid`(全量追踪非采样,仅测试/灰度排障,⚠️ 需重启生效) 日志出现 LEAK 记录即实锤 |
 | glibc arena 碎片 | pmap 大量 64MB 匿名块；线程多 | MALLOC_ARENA_MAX=2 或 LD_PRELOAD=jemalloc/tcmalloc |
 | JNI 库泄漏 | NMT 不动但 RSS 涨 | pmap 对比 + `perf top -g` 看 native 分配热点 |
@@ -158,7 +160,9 @@ cat /sys/fs/cgroup/cpu.stat   # 路径按上行解析结果替换
 
 ### 10.5 Netty 堆外内存专项
 
-Netty 是堆外问题最大来源，单独展开。**PooledByteBufAllocator** 默认开启，内存走 `PlatformDependent.usedDirectMemory()` 记账（受 `-Dio.netty.maxDirectMemory` 控制，0 表示跟随 JVM Bits 记账）。
+**DisableExplicitGC 机理（本节为权威讲解，06/12 章指针指此）**：`DirectByteBuffer` 的 native 内存由 `Bits.reserveMemory` 记账申请，堆壳被 GC 后靠 Cleaner 释放；分配超限时 `Bits.reserveMemory` 会主动 `System.gc()` 兜底，催 GC 回收堆壳、触发 Cleaner 归还 native 内存再重试。`-XX:+DisableExplicitGC` 把这次兜底一并禁掉，超限直接抛 `Direct buffer memory` OOM——这就是它成为堆外 OOM 帮凶的机理。替代方案是 `-XX:+ExplicitGCInvokesConcurrent`（显式 GC 改并发回收、不做 Full GC 停顿），并审查无意义的业务 `System.gc()` 调用。
+
+Netty 是堆外问题最大来源，单独展开。Netty 池化分配经 `Unsafe.allocateMemory` 进 NMT（JDK8 Internal / JDK11+ Other，见 §10.2），判读别只盯 Internal。**PooledByteBufAllocator** 默认开启，内存走 `PlatformDependent.usedDirectMemory()` 记账（受 `-Dio.netty.maxDirectMemory` 控制，0 表示跟随 JVM Bits 记账）。
 
 **泄漏检测分级**：
 
@@ -188,7 +192,7 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 | 误区 | 正确认知 |
 |------|---------|
 | Xmx 设为容器 limit 的 100% | 堆外全家桶没空间，必 OOMKill；堆 ≤limit 的 75% |
-| NMT 能看到所有 native 内存 | JNI 自行 malloc/mmap 绕过记账；但 Netty Unsafe.allocateMemory 会进 NMT Internal，Internal 不动不能排除 Netty |
+| NMT 能看到所有 native 内存 | JNI 自行 malloc/mmap 绕过记账；但 Netty Unsafe.allocateMemory 会进 NMT（JDK8 Internal / JDK11+ Other），11+ 只盯 Internal 不动不能排除 Netty |
 | RSS 大就是泄漏 | glibc arena/一次性映射也撑大 RSS；先看斜率再定性 |
 | 老 JDK 在容器里没问题 | ≤8u121 完全不感知 cgroup、GC 线程按宿主机核数膨胀；8u131–8u190 还要手工开实验性内存感知；至少升 8u191+ |
 | CPU 用率不高就没瓶颈 | CFS quota 下 throttling 时使用率反而不饱和；看 nr_throttled |
@@ -198,28 +202,15 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 
 ### 10.7 面试题精选（含追问）
 
-**Q1：容器里的 Java 服务频繁被杀（退出码137），排查思路？（追问：怎么预防而不是事后救火？）**
+> 本节只给答题骨架，细节见正文对应节。
 
-答：137=SIGKILL，先看 kubectl events 与 cgroup v2 `memory.events` 的 oom_kill 计数，确认 OOMKilled 而非人为 kill -9/探针杀（容器内通常无 dmesg 权限）。然后算账：对比 limit 与进程 RSS 构成——jcmd VM.native_memory 分账（堆/元空间/栈/CodeCache/Direct），缺 NMT 就用 pmap 画像。三种结局：Xmx 占比过大→降到 MaxRAMPercentage=75；堆外泄漏→四板斧定位（NMT/pmap/Netty检测/MAT）；峰值瞬时超限→扩 limit 或限流。追问：预防三件套：①MaxMetaspaceSize/MaxDirectMemorySize 全部显式封顶，消灭「默认无界」；②working set 监控告警设在 limit 的 80%；③压测覆盖峰值流量并验证 RSS 平台期，上线前就知道真实水位。
-
-**Q2：Direct memory OOM 的原理？-XX:MaxDirectMemorySize 到底限制了什么？（追问：System.gc() 和它有什么关系？）**
-
-答：DirectByteBuffer 分配时向 `Bits.reserveMemory` 申请额度，超过 MaxDirectMemorySize 时先主动 `System.gc()` 尝试回收已废弃的 Buffer（仅 Reference 清理），仍不够则抛 `OutOfMemoryError: Direct buffer memory`。它只限制 java.nio 的 Bits 记账通道；Netty 有自己的计数（io.netty.maxDirectMemory），JNI 库完全不在此列。追问：正因分配失败会触发 System.gc()，禁用 `-XX:+DisableExplicitGC` 后这个兜底失效，DirectBuffer 回收只能等 RMI/其他路径的 GC，堆外更容易先炸——这就是「加了 DisableExplicitGC 反而堆外 OOM」经典事故的机理；正确做法是 `-XX:+ExplicitGCInvokesConcurrent` 让显式 GC 走并发回收。
-
-**Q3：什么是 CPU throttling？为什么 CPU 使用率 60% 还会有性能问题？（追问：怎么一劳永逸解决？）**
-
-答：cgroup CFS 对容器限速：period（默认100ms）内累计运行时间不得超过 quota=limit×period。突发多线程瞬间耗尽 quota，其余时间整组线程被 throttle 冻结——表现为 RT 毛刺而平均使用率不高。确认看 cpu.stat 的 nr_throttled/nr_periods 比例与毛刺时间对齐。追问：「一劳永逸」分两层：资源层调大 limit 或去 limit 留 request；应用层控制容器内并行度（线程池、连接数与配额匹配）。没有银弹——quota 本质是可用资源上限，任何方案都是在「资源够不够」和「突发削峰」之间做工程取舍。
-
-**Q4：Netty 的 ByteBuf 为什么要有引用计数？和 JVM GC 什么关系？（追问：leak detection 原理是什么？）**
-
-答：ByteBuf 是堆外内存的直接包装，GC 只管 Java 对象壳，native 内存要等 Cleaner/引用回收链兜底才释放——延迟不可控且依赖 GC 时机。引用计数把释放时机交给代码显式控制：retain()+1，release()-1 归零即归还内存池，确定性高、复用率高。追问：leak detection 用的是**弱引用**：Netty 的 `DefaultResourceLeak` 继承 `WeakReference<Object>` 并挂到一个 `ReferenceQueue` 上，Buf 创建时登记、访问时 `record()` 记录访问栈，GC 回收后引用入队、检查 refCnt 是否已归零——未归零说明「对象都没了还没释放」，随 `close()`/入队清理并报告 RECENT/ADVANCED 等级的访问记录堆栈帮定位遗漏点（`PhantomReference` 不是常规泄漏追踪机制）；paranoid 级全量追踪故开销大，仅排障开。
-
-**Q5：如何估算一个 Java 微服务的容器内存规格？（追问：给出参数模板。）**
-
-答：五步：①确定堆：MaxRAMPercentage=75%×目标limit；②累加固定项：Metaspace(封顶256m)+CodeCache(240m)+线程栈(线程数×512k)+DirectBuffer(封顶)；③预留 GC 工作集与碎片 ~15%；④压测验证 RSS 平台期不超过 limit×85%，留告警缓冲；⑤写进部署模板并加 working set 告警。追问模板：`-XX:MaxRAMPercentage=75 -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=512m -Xss512k -XX:+UseG1GC`，limit=预期峰值RSS×1.25，同时确保 JDK ≥8u191。
+- **Q1 容器频繁被杀（137）排查？** 先 events+`memory.events` oom_kill 确认 OOMKilled，再按 limit 对 RSS 构成算账（§10.3）。追问预防：Meta/Direct 封顶、working set 告警设 limit 80%、压测验证 RSS 平台期。
+- **Q2 MaxDirectMemorySize 限制什么？** 只限 java.nio Bits 记账通道，Netty/JNI 不在此列（§10.2）。追问与 System.gc() 关系及 DisableExplicitGC 事故机理见 §10.5，替代 `-XX:+ExplicitGCInvokesConcurrent`。
+- **Q3 CPU throttling、利用率 60% 为何还卡？** quota 在 period 内被突发耗尽后整组冻结，RT 毛刺而均值不高，看 cpu.stat throttled 比例对齐（§10.4）。追问无银弹：调大/去 limit 与控制容器内并行度二选一权衡。
+- **Q4 ByteBuf 为何引用计数？** GC 只管对象壳，引用计数让 native 释放确定性归还池（§10.5）。追问 leak detection：弱引用+ReferenceQueue，回收后查 refCnt 未归零即报，paranoid 全量追踪仅排障开。
+- **Q5 容器内存规格怎么估？** 堆按 MaxRAMPercentage、累加 Meta/CodeCache/栈/Direct 固定项、预留约 15%、压测 RSS ≤ limit×85%（§10.1、§10.3）；模板数值须按压测水位推导，见 12 §12.3。
 
 ---
-
 ### 10.8 考点速查表
 
 | 考点 | 一句话要点 |
@@ -229,11 +220,20 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 | 137 处理链 | events/memory.events 先分 OOMKilled/人工/探针 → 算账分摊 → 封顶无界项 → 泄漏另查 |
 | 容器感知分界 | ≤8u121 不感知；8u131–8u190 仅实验性内存感知(需手工开)；8u191+(JDK-8146115 回移)/JDK10 起完整感知；ActiveProcessorCount 应急 |
 | MaxRAMPercentage | 容器首选而非写死 Xmx；75% 给堆外留活路 |
-| NMT 边界 | summary/detail 分账，baseline/diff 看增量；Netty Unsafe 分配进 Internal，看不到 JNI 自行 malloc/mmap；只能启动时开启 |
+| NMT 边界 | summary/detail 分账，baseline/diff 看增量；Netty Unsafe 分配 JDK8 进 Internal、11+ 进 Other（看 detail 栈 Unsafe_AllocateMemory0），看不到 JNI 自行 malloc/mmap；只能启动时开启 |
 | pmap 特征 | 64MB 匿名块=glibc arena；MALLOC_ARENA_MAX=2 或 jemalloc（均需启动前设置+重启） |
 | throttling 判据 | nr_throttled/nr_periods>10% 且毛刺吻合；使用率不高也会卡 |
 | Netty 泄漏检测 | simple 默认 1% 采样；paranoid 全量排障；LEAK 日志即实锤 |
 | DisableExplicitGC 坑 | 禁了显式 GC 后 DirectBuffer 分配失败的 System.gc() 兜底失效 |
+
+
+## 本章出处
+
+- [Netty 官方文档](https://netty.io/)
+- [Kubernetes 官方文档](https://kubernetes.io/) 资源管理与 OOMKilled 相关章节
+- [Linux 内核 cgroup v2 文档](https://docs.kernel.org/admin-guide/cgroup-v2.html)
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 
