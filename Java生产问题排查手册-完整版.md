@@ -4,6 +4,8 @@
 > **定位**：面向生产环境的 Java 问题排查与解决方案手册。以 JVM 相关问题为主（内存、GC、CPU、线程、类加载、堆外/容器），按「**症状 → 定位 → 原理 → 解决**」四段式组织，既可当**应急快查手册**（线上出事时直接翻），也可当**体系化教程**（平时系统学）。
 >
 > **适用人群**：1 年以上 Java 后端工程师；对 JVM 有基本概念（堆/栈/GC 名词），但遇到线上问题不知道从哪下手，或知道工具却讲不清原理的工程师。
+>
+> **版本口径**：徽章中的 JDK 8/11/17/21/25 是正文主讲的 LTS 基线；JDK 26/27 的默认变化（如 JDK 27 全环境默认 G1）单列在 [13 章附录](13-appendix-references.md)，每章章首亦有主讲版本与核实日期。
 
 ---
 
@@ -104,24 +106,30 @@ flowchart TD
 
 | 文件 | 行数 | 状态 |
 |------|------|------|
-| README.md | 158 | ✅ 完成|
-| 00-quick-index.md | 203 | ✅ 完成（含 5 张决策流程图）|
-| 01-methodology-toolbox.md | 316 | ✅ 完成|
-| 02-memory-regions.md | 233 | ✅ 完成|
-| 03-oom-scenarios.md | 292 | ✅ 完成|
-| 04-memory-leak.md | 179 | ✅ 完成|
-| 05-gc-fundamentals.md | 227 | ✅ 完成|
-| 06-gc-tuning.md | 248 | ✅ 完成|
-| 07-cpu-hot.md | 196 | ✅ 完成|
-| 08-thread-lock.md | 298 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
-| 09-classloading-metaspace.md | 196 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
-| 10-offheap-container.md | 241 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
-| 11-production-cases.md | 178 | ✅ 完成（10 个典型故障场景+方法论）|
-| 12-jvm-flags.md | 169 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
-| 13-appendix-references.md | 89 | ✅ 完成（联网核实版本事实+来源索引）|
-| 合并版完整文件 | 3170 | ✅ 已生成|
+| README.md | 175 | ✅ 完成|
+| 00-quick-index.md | 212 | ✅ 完成（含 5 张决策流程图）|
+| 01-methodology-toolbox.md | 327 | ✅ 完成|
+| 02-memory-regions.md | 243 | ✅ 完成|
+| 03-oom-scenarios.md | 302 | ✅ 完成|
+| 04-memory-leak.md | 188 | ✅ 完成|
+| 05-gc-fundamentals.md | 236 | ✅ 完成|
+| 06-gc-tuning.md | 258 | ✅ 完成|
+| 07-cpu-hot.md | 206 | ✅ 完成|
+| 08-thread-lock.md | 308 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
+| 09-classloading-metaspace.md | 206 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
+| 10-offheap-container.md | 252 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
+| 11-production-cases.md | 186 | ✅ 完成（10 个典型故障场景+方法论）|
+| 12-jvm-flags.md | 178 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
+| 13-appendix-references.md | 98 | ✅ 完成（联网核实版本事实+来源索引）|
+| 合并版完整文件 | 3313 | ✅ 已生成|
 
-全库章节合计 **3,051 行**（14 章，README 157 行，合并版 3169 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+全库章节合计 **3,200 行**（14 章，README 175 行，合并版 3313 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+
+---
+
+## 姊妹库
+
+- [java-interview-prep](https://github.com/regding/java-interview-prep)：Java 后端资深工程师/架构师面试复习宝典（34 章）。本手册是生产排查的事实权威源；面试答题框架与系统化复习见姊妹库。
 
 ---
 
@@ -134,6 +142,8 @@ flowchart TD
 ---
 
 # 00 · 快速索引：症状 → 定位 → 解决 路由表
+
+> 主讲版本：JDK 8/11/17/21/25（命令差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **本章定位**：整本手册的入口。线上出问题时，从这里按症状找到「第一反应动作」和对应章节。
 >
@@ -330,11 +340,20 @@ top -b -H -d 1 -n 2 -p $PID > top-hp.txt
 | 假死三连拍 | jstack 每 5 秒抓一次连抓 3 次，看线程状态演化而不是单帧 |
 | 现场落盘 | 所有诊断输出先写文件再分析，避免处置动作覆盖证据 |
 
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- 各症状对应章节的「本章出处」
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 01 · 排查方法论与工具箱
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. 生产排查四步法：**保现场 → 定症状 → 缩范围 → 验根因**；任何动作先想「会不会破坏现场」。
@@ -644,11 +663,22 @@ asprof start $PID && sleep 30 && asprof stop -f /tmp/cpu.html $PID
 | RUNNABLE 陷阱 | socketRead0 等 native 阻塞也是 RUNNABLE，看栈顶定性 |
 | 工具矩阵口诀 | 趋势看监控、现场 jcmd、热点 profiler、深挖 MAT、动态 Arthas |
 
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [Arthas 官方文档](https://arthas.aliyun.com/)
+- [async-profiler](https://github.com/async-profiler/async-profiler)
+- [JEP 421](https://openjdk.org/jeps/421)（finalize 废弃）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 02 · JVM 运行时内存区域
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. 线程私有：PC 寄存器、虚拟机栈、本地方法栈；线程共享：堆、方法区（JDK8+ 落地为元空间，使用本地内存）、运行时常量池、直接内存。
@@ -875,11 +905,21 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 | 区域分流 | 先判区域（堆/元/堆外）再进对应章节，方向错全错 |
 | 逃逸分析 | 标量替换可消除小对象堆分配，是优化不是保证 |
 
+
+## 本章出处
+
+- Oracle《Java Virtual Machine Specification》运行时数据区章节（docs.oracle.com）
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 122](https://openjdk.org/jeps/122)（Metaspace）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 03 · OOM 场景全景：7 种溢出的定位与解决
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. OOM 不是一种病，是七种病共用一个名字——`OutOfMemoryError:` 后面的短语才是病灶：heap space / Metaspace / native thread / Direct buffer / GC overhead / Compressed class space / requested array size；signal 类进程崩溃不是 OOM（HotSpot 的 OOM reason 没有 signal 后缀），走 §3.9 的 hs_err 分析。
@@ -1165,11 +1205,21 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 | array size 超限 | 纯 int 计算溢出 bug，与内存配置无关 |
 | hs_err 五步读法 | 错误头→Problematic frame→线程→内存区→VM_Operation |
 
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 416](https://openjdk.org/jeps/416)（reimplement reflection，DirectBuffer 相关背景）
+- OpenJDK Bug Database（bugs.openjdk.org）中正文引用的 JDK- 编号条目
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 04 · 内存泄漏：判定、定位与经典模式
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. Java 有 GC 也有泄漏——泄漏的本质是「**仍然可达但不再使用**」的对象：GC 够得着（不是垃圾），业务用不上（白占内存）。
@@ -1342,16 +1392,25 @@ JFR 辅助：开启 OldObjectSample 事件（profile 档默认开）记录「长
 | Caffeine 防漏 | 上限+过期+淘汰把风险变配置问题；weigher=0 是隐形坑 |
 | 举证第三方 | 引用链截图+issue 检索+最小复现+替换验证四步闭环 |
 
+
+## 本章出处
+
+- [Eclipse MAT 官方文档](https://eclipse.dev/mat/)
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 05 · GC 基础原理与收集器演进
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 所有 GC 的核心是三件事：**怎么找到垃圾**（可达性分析）、**怎么回收空间**（复制/标记-清除/标记-整理）、**怎么让世界停下**（安全点/Safepoint）。
 > 2. 三色标记是并发标记的理论底座；漏标的两个条件由「增量更新」（CMS 写屏障、ZGC 读屏障式增量更新）与「原始快照 SATB」（G1/Shenandoah）分别堵住。
-> 3. 收集器演进主线 = **停顿越来越短、堆越来越大、并发化程度越来越高**：Serial → Parallel（吞吐优先）→ CMS（低停顿先行者，JDK9 弃用 JEP 291、JDK14 移除 JEP 363）→ G1（JDK9 起默认）→ ZGC/Shenandoah（亚毫秒停顿，ZGC 分代模式 JDK21 落地 JEP 439）。
+> 3. 收集器演进主线 = **停顿越来越短、堆越来越大、并发化程度越来越高**：Serial → Parallel（吞吐优先）→ CMS（低停顿先行者，JDK9 弃用 JEP 291、JDK14 移除 JEP 363）→ G1（JDK9 起默认，版本事实见 [13 章附录](13-appendix-references.md)）→ ZGC/Shenandoah（亚毫秒停顿，ZGC 分代模式 JDK21 落地 JEP 439）。
 > 4. 选型不是越新越好：吞吐型批处理 Parallel 依然能打；通用服务 G1 是默认答案；超大堆+极致尾延迟才上 ZGC。核实时间线见 [13-附录](13-appendix-references.md)。
 
 ---
@@ -1498,7 +1557,7 @@ flowchart TD
 - **着色指针（Colored Pointers）**：64 位指针中借几位存 GC 元数据（Marked0/Marked1/Remapped/Finalizable），GC 状态直接编码在指针里；
 - **读屏障（Load Barrier）**：线程加载引用时检查指针颜色，发现过期则触发「自愈」——更新为最新地址后再返回。应用看到的永远是有效引用；
 - **并发整理**：对象搬迁（Relocation）阶段用户线程几乎不停——因为读屏障自愈兜住了「搬到一半被读到」的情况；停顿只存在于根部扫描等极小窗口，与堆大小无关；
-- **分代 ZGC（JEP 439, JDK21）**：非分代版本对短命对象也要全堆标记，浪费明显；分代后年轻代独立回收，吞吐损失大幅缩小。启用方式按版本：**JDK21 须 `-XX:+UseZGC -XX:+ZGenerational`**（只写 UseZGC 仍是非分代）；JDK23 起分代为默认（JEP 474）；JDK24 移除非分代形态（JEP 490）。
+- **分代 ZGC（JEP 439, JDK21）**：非分代版本对短命对象也要全堆标记，浪费明显；分代后年轻代独立回收，吞吐损失大幅缩小。启用方式按版本：**JDK21 须 `-XX:+UseZGC -XX:+ZGenerational`**（只写 UseZGC 仍是非分代）；JDK23 起分代为默认（JEP 474）；JDK24 移除非分代形态（JEP 490，见 [13 章附录](13-appendix-references.md)）。
 
 **Shenandoah 差异点**：不用着色指针（兼容更多平台），改用**转发信息 + 读引用屏障**实现并发整理——Shenandoah 1.0 用独立的 Brooks 转发指针（对象头前加一跳转槽）；JDK13 起的 Shenandoah 2.0（JDK-8225530）已把转发信息编码进 mark word，不再占额外转发字，估算内存开销别按 1.0 的独立槽算。OpenJDK 内置，Oracle JDK 不含。时间线：JEP 189（JDK12 实验）→ JEP 379（JDK15 转正）→ JEP 404（JDK24 分代实验）→ JEP 521（JDK25 分代转正但默认仍单代，分代需 `-XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational`）。
 
@@ -1567,11 +1626,20 @@ flowchart TD
 | ZGC 三支柱 | 着色指针+读屏障自愈+几乎全程并发；21 起分代成推荐 |
 | 选型口诀 | 吞吐 Parallel、通用 G1、超大堆低延迟 ZGC；版本决定可选集 |
 
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 189](https://openjdk.org/jeps/189)、[JEP 291](https://openjdk.org/jeps/291)、[JEP 363](https://openjdk.org/jeps/363)、[JEP 379](https://openjdk.org/jeps/379)、[JEP 404](https://openjdk.org/jeps/404)、[JEP 439](https://openjdk.org/jeps/439)、[JEP 474](https://openjdk.org/jeps/474)、[JEP 490](https://openjdk.org/jeps/490)、[JEP 521](https://openjdk.org/jeps/521)
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 06 · GC 问题定位与调优实战
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. GC 问题三大症状：**YGC 频繁**（分配速率问题）、**FGC 频繁**（老年代/元空间问题）、**单次停顿长**（大堆 Full GC / G1 混收 / Humongous）。先归类再调参，方向错全错。
@@ -1739,7 +1807,7 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 
 ### 6.6 ZGC 专项要点
 
-- **确认分代模式**：JDK21 的分代 ZGC 仍需显式 `-XX:+ZGenerational`（JEP 439，该版本默认还是非分代）；JDK23 起分代成为默认且该参数废弃（JEP 474，JDK24+ 移除非分代）；JDK17 只有非分代版本，吞吐损失明显；
+- **确认分代模式**：JDK21 的分代 ZGC 仍需显式 `-XX:+ZGenerational`（JEP 439，该版本默认还是非分代）；JDK23 起分代成为默认且该参数废弃（JEP 474，JDK24+ 移除非分代，见 [13 章附录](13-appendix-references.md)）；JDK17 只有非分代版本，吞吐损失明显；
 - 关键参数少而精：JDK21 用 `-XX:+UseZGC -XX:+ZGenerational`，JDK23+ 只需 `-XX:+UseZGC`；堆给足——ZGC 以空间换延迟，建议 Xmx 为工作集 2~3 倍；
 - 停顿仍偶发毫秒级时的排查点：`-Xlog:gc*` 看 `Pause Mark Start/End`、`Pause Relocate Start` 三段耗时；Load Barrier 开销体现在用户线程变慢而非停顿数字里；
 - 容器内注意 ZGC 的元数据内存会让 RSS 显著高于 Xmx，RSS 公式要放大预估（见 10 章）。
@@ -1813,11 +1881,21 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 | ZGC 空间换延迟 | 堆=工作集 2~3 倍；不足触发 Allocation Stall |
 | 单变量原则 | 一次只改一个参数，观察一个完整业务周期再迭代 |
 
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 374](https://openjdk.org/jeps/374)、[JEP 439](https://openjdk.org/jeps/439)、[JEP 474](https://openjdk.org/jeps/474)
+- [GCEasy](https://gceasy.io/)（GC 日志分析工具，上传日志前注意合规，见正文警告）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 07 · CPU 飙高：定位四步法与高频根因
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. 先分清 `us`（应用+GC，含用户态自旋 CAS/pause）/`sy`（内核：系统调用/futex 唤醒/上下文切换）/`wa`（IO 等待）：us 高走「top -Hp → printf 十六进制 → jstack 对号」标准链路；sy 高查上下文切换与系统调用。
@@ -2007,11 +2085,21 @@ Java 侧常见根因：
 | cs 异常阈值 | 数十万/秒必查；voluntary 查锁 IO，nonvoluntary 查配额 |
 | 容器前提 | 先排除 cgroup throttling 再进应用排查（10 章） |
 
+
+## 本章出处
+
+- [async-profiler](https://github.com/async-profiler/async-profiler)
+- [Arthas 官方文档](https://arthas.aliyun.com/)
+- Linux man-pages：top/pidstat/vmstat（man7.org）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 08 · 线程与锁问题：死锁、线程池与假死全解
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. 线程类问题的第一现场是**线程 dump 三连拍**（间隔 5 秒连抓 3 次）：单帧是照片，三连拍才是录像，看的是**状态演化**而不是快照。
@@ -2303,11 +2391,21 @@ flowchart TD
 | 外呼铁律 | 所有远程调用显式 connect+read 超时；连接池配 leak detection |
 | 安全点停顿 | 线程「看似正常」实则全体停在 safepoint；-Xlog:safepoint/JFR 确认 |
 
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 374](https://openjdk.org/jeps/374)（偏向锁废弃）
+- 阿里《Java 开发手册》线程池规约
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 09 · 类加载与元空间：从双亲委派到 ClassLoader 泄漏
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. 类生命周期五阶段：**加载→验证→准备→解析→初始化**。运行期类相关问题几乎都出在「加载」（找不到/冲突）和「初始化」（静态块抛异常）两步。
@@ -2497,11 +2595,21 @@ jcmd $PID VM.classloader_stats | grep com.foo
 | 动态类三源 | Groovy 脚本、CGLIB 代理、反射 accessor 膨胀 |
 | 排查三板斧 | -Xlog:class+load(启动时开+轮转) / jcmd GC.class_stats(默认 FGC 慎用;JDK8 才需 UnlockDiagnosticVMOptions) / MAT Duplicate Classes；按加载器看 jcmd VM.classloader_stats |
 
+
+## 本章出处
+
+- [JEP 122](https://openjdk.org/jeps/122)（Metaspace）
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- Tomcat wiki《Memory Leaks - ClassLoader leaks》（cwiki.apache.org）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 10 · 堆外内存与容器环境：DirectBuffer、Netty 与 K8s
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. 堆外问题三症状：**RSS 远大于 Xmx**、`Direct buffer memory` OOM、容器里被 OOMKilled(137)——共同点是「堆看着健康，进程却死了」。
@@ -2736,11 +2844,22 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 | Netty 泄漏检测 | simple 默认 1% 采样；paranoid 全量排障；LEAK 日志即实锤 |
 | DisableExplicitGC 坑 | 禁了显式 GC 后 DirectBuffer 分配失败的 System.gc() 兜底失效 |
 
+
+## 本章出处
+
+- [Netty 官方文档](https://netty.io/)
+- [Kubernetes 官方文档](https://kubernetes.io/) 资源管理与 OOMKilled 相关章节
+- [Linux 内核 cgroup v2 文档](https://docs.kernel.org/admin-guide/cgroup-v2.html)
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 11 · 生产案例集：10 个典型故障场景
+
+> 主讲版本：JDK 8/11/17/21/25（案例为典型场景综合，版本差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **本章定位**：前 10 章的方法论落到典型场景。每个案例按「症状→排查→根因→修复→复盘要点」组织。**来源口径**：仅案例 1 有具体文章出处，其余为公开社区案例的综合拼凑（各节「来源」行注明类型），并非逐篇可核验的单一出处；文中具体数字（如百分比、RT、对象量级）除案例 1 外均为**示意值**，不要当真实数据引用。读案例的目的是**建立「症状→第一反应」的条件反射**。
 
@@ -2912,11 +3031,19 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 | 假死传导案 | 无超时外呼+连接池=故障传导链；超时预算层层递减 |
 | ThreadLocal 案 | 线程池 set 不 remove 即泄漏；顺 ThreadLocal 找钉住 Loader 的线程 |
 
+
+## 本章出处
+
+- 来源口径见章首与 [13 章附录 §13.6](13-appendix-references.md)：仅案例 1 有具体文章出处，其余为公开社区案例综合，数字为示意值
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 12 · JVM 参数速查：常用参数、版本变化与危险黑名单
+
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
 
 > **📌 30 秒速览**
 > 1. 生产参数原则：**少即是多**——JVM 默认值经过大规模验证，只调你理解且有数据支撑的参数；每个参数改动都要有前后对比。
@@ -3017,10 +3144,10 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 
 | 变化点 | 版本 | 说明 |
 |--------|------|------|
-| G1 成为默认 GC | JDK 9（JEP 248）→ JDK 27（JEP 523） | 8 及以前 server 默认 Parallel GC；9–26 默认 G1（受限环境仍会选 Serial）；**JDK 27 起所有环境默认 G1**（含原 Serial 场景） |
+| G1 成为默认 GC | JDK 9（JEP 248）→ JDK 27（JEP 523） | 8 及以前 server 默认 Parallel GC；9–26 默认 G1（受限环境仍会选 Serial）；**JDK 27 起所有环境默认 G1**（含原 Serial 场景，见 [13 章附录](13-appendix-references.md)） |
 | CMS 废弃→移除 | JDK 9（JEP 291）→14（JEP 363） | UseConcMarkSweepGC 先警告后报错 |
 | 偏向锁默认禁用→废弃 | JDK 15（JEP 374） | 「偏向锁提速」结论已过时 |
-| ZGC 实验→正式 | JDK 11（JEP 333）→15（JEP 377） | 分代 ZGC 于 21 引入(JEP439)、23 成默认模式(JEP474) |
+| ZGC 实验→正式 | JDK 11（JEP 333）→15（JEP 377） | 分代 ZGC 于 21 引入(JEP439)、23 成默认模式(JEP474)（见 [13 章附录](13-appendix-references.md)） |
 | Shenandoah 分代转正 | JDK 25（JEP 521） | 25–27 默认仍单代；JEP 535（**28**）把默认改为分代，`satb` 模式被标记废弃并告警 |
 | 容器感知 | 8u131 实验内存感知 → 8u191+/JDK 10 完整感知（JDK-8146115） | 老版本是容器事故之源；JEP 298 与容器无关（旧稿误引） |
 | RMI 的分布式 GC 改动、字符串去重等微调 | 各版本不一 | 以 `jcmd PID VM.flags -all` 实测为准（`jcmd PID help` 列出可用命令） |
@@ -3079,11 +3206,20 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 | MetaspaceSize 语义 | 回收触发水位线，不是初始容量 |
 | 版本硬事实 | G1 默认=9；CMS 移除=14；偏向锁禁用=15；分代 ZGC 默认=23 |
 
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 158](https://openjdk.org/jeps/158)、[JEP 248](https://openjdk.org/jeps/248)、[JEP 271](https://openjdk.org/jeps/271)、[JEP 291](https://openjdk.org/jeps/291)、[JEP 298](https://openjdk.org/jeps/298)、[JEP 333](https://openjdk.org/jeps/333)、[JEP 363](https://openjdk.org/jeps/363)、[JEP 374](https://openjdk.org/jeps/374)、[JEP 377](https://openjdk.org/jeps/377)、[JEP 439](https://openjdk.org/jeps/439)、[JEP 474](https://openjdk.org/jeps/474)、[JEP 521](https://openjdk.org/jeps/521)、[JEP 523](https://openjdk.org/jeps/523)、[JEP 535](https://openjdk.org/jeps/535)
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
+
 ---
 
 ---
 
 # 13 · 附录：版本事实与参考资料
+
+> 主讲版本：JDK 8/11/17/21/25 为主基线，JDK 26/27 条目单列并标注核实状态；核实日期：2026-12-21（条目级日期见正文）
 
 > **本章定位**：手册中所有版本号、JEP 编号、工具版本的核实记录与来源索引。事实采集时间 **2026-08-25**，由联网调研子代理逐条核对原始出处（OpenJDK JEP 页面、GitHub Releases API、官方文档）。**2026-12-08 复核**：期间 JDK 27（2026-09-15 GA）、Arthas 4.3.6、async-profiler 4.6 已发布，附录中相应条目已更新；未重新核实的条目仍以 2026-08 采集值为准。
 
@@ -3093,33 +3229,33 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 
 - 6 个月一个 Feature Release 自 **JDK 9（2017-09）** 起，Mark Reinhold 提案生效。来源：mreinhold.org/blog/forward-faster（经 Wikipedia Java version history 页交叉引用）。
 - LTS 版本：**8 / 11 / 17 / 21 / 25**。
-- JDK **27** 于 **2026-09-15 GA**（openjdk.org/projects/jdk/27），其默认行为变化见 13.2（JEP 523、JEP 534）与本附录各表；JDK 26 相关事实本次未逐条复核（未核实）。
+- JDK **27** 于 **2026-09-15 GA**（[openjdk.org/projects/jdk/27](https://openjdk.org/projects/jdk/27)），其默认行为变化见 13.2（[JEP 523](https://openjdk.org/jeps/523)、[JEP 534](https://openjdk.org/jeps/534)）与本附录各表；JDK 26 相关事实本次未逐条复核（未核实）。
 - Oracle 对个人/开发用途无限期提供 JDK 8 免费公开更新；商业 Premier Support 延续至 2030+。第三方发行版（Eclipse Temurin 等）免费支持至少到 2026 年以后。
 
 ### 13.2 GC 演进大事记（JEP 均已逐一核对 openjdk.org）
 
 | 收集器 | 引入 | 关键里程碑 |
 |--------|------|-----------|
-| Parallel GC | JDK 1.4 时代逐步成型 | JDK 8 默认（server class）；JEP 366(14) 废弃 ParallelScavenge+SerialOld 组合 |
-| CMS | JDK 1.4 | JEP 291(**9**) 废弃 → JEP 363(**14**) 移除源码 |
-| G1 | JDK 7u4 官方支持 | JEP 248(**9**) 成为 server 默认；JEP 423(22) Region Pinning；JEP 475(24) Late Barrier Expansion；**JEP 523(27) 全环境默认** |
-| ZGC | JEP 333(**11**, Experimental, Linux/x64) | JEP 377(**15**) 转正；JEP 439(**21**) 分代 ZGC；JEP 474(**23**) 分代为默认模式；JEP 490(**24**) 删除非分代形态 |
-| Shenandoah | JEP 189(**12**, Experimental) | 不在 Oracle JDK 构建；JEP 404(24) 分代实验；JEP 521(**25**) 分代转正但默认仍单代；**JEP 535(28) 默认改分代并废弃 `satb`** |
-| Epsilon | JEP 318(**11**, Experimental) | No-Op GC，测试用 |
+| Parallel GC | JDK 1.4 时代逐步成型 | JDK 8 默认（server class）；[JEP 366](https://openjdk.org/jeps/366)(14) 废弃 ParallelScavenge+SerialOld 组合 |
+| CMS | JDK 1.4 | [JEP 291](https://openjdk.org/jeps/291)(**9**) 废弃 → [JEP 363](https://openjdk.org/jeps/363)(**14**) 移除源码 |
+| G1 | JDK 7u4 官方支持 | [JEP 248](https://openjdk.org/jeps/248)(**9**) 成为 server 默认；[JEP 423](https://openjdk.org/jeps/423)(22) Region Pinning；[JEP 475](https://openjdk.org/jeps/475)(24) Late Barrier Expansion；**[JEP 523](https://openjdk.org/jeps/523)(27) 全环境默认** |
+| ZGC | [JEP 333](https://openjdk.org/jeps/333)(**11**, Experimental, Linux/x64) | [JEP 377](https://openjdk.org/jeps/377)(**15**) 转正；[JEP 439](https://openjdk.org/jeps/439)(**21**) 分代 ZGC；[JEP 474](https://openjdk.org/jeps/474)(**23**) 分代为默认模式；[JEP 490](https://openjdk.org/jeps/490)(**24**) 删除非分代形态 |
+| Shenandoah | [JEP 189](https://openjdk.org/jeps/189)(**12**, Experimental) | 不在 Oracle JDK 构建；[JEP 404](https://openjdk.org/jeps/404)(24) 分代实验；[JEP 521](https://openjdk.org/jeps/521)(**25**) 分代转正但默认仍单代；**[JEP 535](https://openjdk.org/jeps/535)(28) 默认改分代并废弃 `satb`** |
+| Epsilon | [JEP 318](https://openjdk.org/jeps/318)(**11**, Experimental) | No-Op GC，测试用 |
 
-**各版本默认 GC**：8 = Parallel；**9–27 = G1**（JEP 248；JDK 27 起 JEP 523 使其在所有环境成为默认，覆盖原先选 Serial 的受限场景）。ZGC/Shenandoah 从不自动成为默认；「分代 ZGC 默认」仅指启用 UseZGC 后的内部形态，JDK23 起。
+**各版本默认 GC**：8 = Parallel；**9–27 = G1**（[JEP 248](https://openjdk.org/jeps/248)；JDK 27 起 [JEP 523](https://openjdk.org/jeps/523) 使其在所有环境成为默认，覆盖原先选 Serial 的受限场景）。ZGC/Shenandoah 从不自动成为默认；「分代 ZGC 默认」仅指启用 UseZGC 后的内部形态，JDK23 起。
 
 ### 13.3 类加载相关版本事实
 
 | 事件 | 版本 | 出处 |
 |------|------|------|
-| PermGen 移除，元数据入 Metaspace | JDK 8（JEP 122） | openjdk.org/jeps/122 |
+| PermGen 移除，元数据入 Metaspace | JDK 8（[JEP 122](https://[openjdk.org/jeps/122](https://openjdk.org/jeps/122))） | [openjdk.org/jeps/122](https://openjdk.org/jeps/122) |
 | 字符串常量池移入堆 | JDK 7 | HotSpot 变更说明 |
-| 偏向锁默认禁用并废弃 | JDK 15（JEP 374） | openjdk.org/jeps/374 |
+| 偏向锁默认禁用并废弃 | JDK 15（[JEP 374](https://[openjdk.org/jeps/374](https://openjdk.org/jeps/374))） | [openjdk.org/jeps/374](https://openjdk.org/jeps/374) |
 
 ### 13.4 容器感知事实
 
-- JDK 10 引入完整容器感知：**JDK-8146115**（Improve docker container detection and resource configuration usage，Fix Version 10）落地 CPU quota/cpuset 与内存 limit 识别，`UseContainerSupport` 默认开启。**注意：JEP 298 是 *Remove Demos and Samples*（JDK 9），与容器感知无关**，旧版附录曾误挂该编号；
+- JDK 10 引入完整容器感知：**JDK-8146115**（Improve docker container detection and resource configuration usage，Fix Version 10）落地 CPU quota/cpuset 与内存 limit 识别，`UseContainerSupport` 默认开启。**注意：[JEP 298](https://openjdk.org/jeps/298) 是 *Remove Demos and Samples*（JDK 9），与容器感知无关**，旧版附录曾误挂该编号；
 - Backport 至 **8u191**（回移单 JDK-8207352）：从此 8u191+ 在容器内默认正确读取 cgroup CPU/内存限制；
 - **8u131–8u190** 仅「可选」内存感知：JDK-8170888 实验性 `UseCGroupMemoryLimitForHeap`，需 `-XX:+UnlockExperimentalVMOptions -XX:+UseCGroupMemoryLimitForHeap` 手工开启，CPU 仍不感知；
 - **≤8u121** 完全不感知——容器化事故高发版本线。
@@ -3128,8 +3264,8 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 
 | 工具 | 最新版本 | 核实日期 | 要点 |
 |------|---------|----------|------|
-| Arthas (alibaba/arthas) | arthas-all-**4.3.6**（2026-12-01 发布），Apache 2.0 | 2026-12-08（`/releases` 列表首项） | watch/trace/tt/profiler/heapdump/vmtool/thread 等核心命令齐全；内置 async-profiler 升至 4.6；安装 `curl -O https://arthas.aliyun.com/arthas-boot.jar` |
-| async-profiler (async-profiler/async-profiler，原 jvm-profiling-tools/ 已 301 迁移) | **v4.6**（2026-10-19 发布） | 2026-12-08（`/releases/latest`） | 启动器已更名 **asprof**（旧 profiler.sh 弃用）：`asprof -d 30 -f flamegraph.html <PID>`；输出支持 collapsed/flamegraph/tree/text/jfr |
+| Arthas ([alibaba/arthas](https://github.com/alibaba/arthas/releases)) | arthas-all-**4.3.6**（2026-12-01 发布），Apache 2.0 | 2026-12-08（`/releases` 列表首项） | watch/trace/tt/profiler/heapdump/vmtool/thread 等核心命令齐全；内置 async-profiler 升至 4.6；安装 `curl -O https://arthas.aliyun.com/arthas-boot.jar` |
+| async-profiler ([async-profiler/async-profiler](https://github.com/async-profiler/async-profiler/releases)，原 jvm-profiling-tools/ 已 301 迁移) | **v4.6**（2026-10-19 发布） | 2026-12-08（`/releases/latest`） | 启动器已更名 **asprof**（旧 profiler.sh 弃用）：`asprof -d 30 -f flamegraph.html <PID>`；输出支持 collapsed/flamegraph/tree/text/jfr |
 | Eclipse MAT | 社区版持续更新（未逐版核对） | 未核实 | Dominator tree/Duplicate Classes/Class Loader Explorer 为排障三宝 |
 | VisualVM | visualvm.github.io 持续发布（未逐版核对） | 未核实 | GitHub 发行渠道 |
 | JFR/JMC | 随 JDK 内置；JMC 独立发版（未逐版核对） | 未核实 | 生产常驻推荐 default profile |
@@ -3157,13 +3293,20 @@ ognl '@io.netty.util.internal.PlatformDependent@usedDirectMemory()'
 | 考点 | 一句话要点 |
 |------|-----------|
 | 节奏与 LTS | 2017-09 起半年一发；LTS=8/11/17/21/25 |
-| 默认 GC 分界 | 8=Parallel，9+=G1（JEP 248） |
-| CMS 生卒 | 1.4 诞生 → 9 废弃(JEP291) → 14 移除(JEP363) |
-| ZGC 三级跳 | 11 实验→15 正式→23 分代默认(JEP333/377/439/474) |
-| 偏向锁终点 | JDK15 默认禁用废弃（JEP374），旧结论勿再用 |
-| PermGen 终点 | JDK8 移除（JEP122），字符串池 7 已入堆 |
-| 容器感知分界 | JDK10 原生(JDK-8146115)，backport 到 8u191；8u131 起另有实验性内存感知；JEP 298 与此无关 |
-| JDK 27 新默认 | JEP 523 全环境默认 G1、JEP 534 紧凑对象头默认化；26/27 其余事实未逐条复核 |
+| 默认 GC 分界 | 8=Parallel，9+=G1（[JEP 248](https://openjdk.org/jeps/248)） |
+| CMS 生卒 | 1.4 诞生 → 9 废弃([JEP 291](https://openjdk.org/jeps/291)) → 14 移除([JEP 363](https://openjdk.org/jeps/363)) |
+| ZGC 三级跳 | 11 实验→15 正式→23 分代默认([JEP 333](https://openjdk.org/jeps/333)/377/439/474) |
+| 偏向锁终点 | JDK15 默认禁用废弃（[JEP 374](https://[openjdk.org/jeps/374](https://openjdk.org/jeps/374))），旧结论勿再用 |
+| PermGen 终点 | JDK8 移除（[JEP 122](https://[openjdk.org/jeps/122](https://openjdk.org/jeps/122))），字符串池 7 已入堆 |
+| 容器感知分界 | JDK10 原生(JDK-8146115)，backport 到 8u191；8u131 起另有实验性内存感知；[JEP 298](https://openjdk.org/jeps/298) 与此无关 |
+| JDK 27 新默认 | [JEP 523](https://openjdk.org/jeps/523) 全环境默认 G1、[JEP 534](https://openjdk.org/jeps/534) 紧凑对象头默认化；26/27 其余事实未逐条复核 |
 | asprof 更名 | async-profiler v4.x 启动器叫 asprof，profiler.sh 已弃用 |
+
+
+## 本章出处
+
+- [OpenJDK JEP 索引](https://openjdk.org/jeps/)
+- 各条目内链的 JEP 页面与 GitHub Releases 页；标注「未核实」的条目不在已核实范围内
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---

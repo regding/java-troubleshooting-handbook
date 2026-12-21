@@ -21,5 +21,4 @@ venv/
 *.jar
 *.hprof
 
-# Build output
-合并版-全部章节.md
+# 合并版 Java生产问题排查手册-完整版.md 入库（由 tools/merge.py 生成），勿忽略

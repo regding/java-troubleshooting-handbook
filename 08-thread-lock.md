@@ -2,6 +2,8 @@
 [⬅️ 上一章](07-cpu-hot.md) · [📖 返回目录](README.md) · [➡️ 下一章](09-classloading-metaspace.md)
 # 08 · 线程与锁问题：死锁、线程池与假死全解
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 线程类问题的第一现场是**线程 dump 三连拍**（间隔 5 秒连抓 3 次）：单帧是照片，三连拍才是录像，看的是**状态演化**而不是快照。
 > 2. Java 线程状态只有 6 种。`BLOCKED` 密集=锁竞争；`WAITING on condition`=等资源（连接池/队列/下游）；栈顶 `socketRead0` 却标 RUNNABLE=在等 IO，不是真在跑。
@@ -291,6 +293,14 @@ flowchart TD
 | 假死本质 | 所有工作线程被同一事件挂住；socketRead0 无超时与连接池耗尽占大头 |
 | 外呼铁律 | 所有远程调用显式 connect+read 超时；连接池配 leak detection |
 | 安全点停顿 | 线程「看似正常」实则全体停在 safepoint；-Xlog:safepoint/JFR 确认 |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 374](https://openjdk.org/jeps/374)（偏向锁废弃）
+- 阿里《Java 开发手册》线程池规约
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

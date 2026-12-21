@@ -2,6 +2,8 @@
 [⬅️ 上一章](05-gc-fundamentals.md) · [📖 返回目录](README.md) · [➡️ 下一章](07-cpu-hot.md)
 # 06 · GC 问题定位与调优实战
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. GC 问题三大症状：**YGC 频繁**（分配速率问题）、**FGC 频繁**（老年代/元空间问题）、**单次停顿长**（大堆 Full GC / G1 混收 / Humongous）。先归类再调参，方向错全错。
 > 2. 调优第一原则：**先看分配速率再看堆参数**——分配速率过高时任何收集器都救不了，治理对象创建才是根。
@@ -168,7 +170,7 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 
 ### 6.6 ZGC 专项要点
 
-- **确认分代模式**：JDK21 的分代 ZGC 仍需显式 `-XX:+ZGenerational`（JEP 439，该版本默认还是非分代）；JDK23 起分代成为默认且该参数废弃（JEP 474，JDK24+ 移除非分代）；JDK17 只有非分代版本，吞吐损失明显；
+- **确认分代模式**：JDK21 的分代 ZGC 仍需显式 `-XX:+ZGenerational`（JEP 439，该版本默认还是非分代）；JDK23 起分代成为默认且该参数废弃（JEP 474，JDK24+ 移除非分代，见 [13 章附录](13-appendix-references.md)）；JDK17 只有非分代版本，吞吐损失明显；
 - 关键参数少而精：JDK21 用 `-XX:+UseZGC -XX:+ZGenerational`，JDK23+ 只需 `-XX:+UseZGC`；堆给足——ZGC 以空间换延迟，建议 Xmx 为工作集 2~3 倍；
 - 停顿仍偶发毫秒级时的排查点：`-Xlog:gc*` 看 `Pause Mark Start/End`、`Pause Relocate Start` 三段耗时；Load Barrier 开销体现在用户线程变慢而非停顿数字里；
 - 容器内注意 ZGC 的元数据内存会让 RSS 显著高于 Xmx，RSS 公式要放大预估（见 10 章）。
@@ -241,6 +243,14 @@ IHOP 自适应（JDK9+ 默认开启 `-XX:+G1UseAdaptiveIHOP`）一般不用手�
 | swap 干扰 | si/so 非零=缺页拖慢 GC；swappiness=1 或关 swap |
 | ZGC 空间换延迟 | 堆=工作集 2~3 倍；不足触发 Allocation Stall |
 | 单变量原则 | 一次只改一个参数，观察一个完整业务周期再迭代 |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 374](https://openjdk.org/jeps/374)、[JEP 439](https://openjdk.org/jeps/439)、[JEP 474](https://openjdk.org/jeps/474)
+- [GCEasy](https://gceasy.io/)（GC 日志分析工具，上传日志前注意合规，见正文警告）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

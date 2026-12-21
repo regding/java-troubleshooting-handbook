@@ -2,6 +2,8 @@
 [⬅️ 上一章](11-production-cases.md) · [📖 返回目录](README.md) · [➡️ 下一章](13-appendix-references.md)
 # 12 · JVM 参数速查：常用参数、版本变化与危险黑名单
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 生产参数原则：**少即是多**——JVM 默认值经过大规模验证，只调你理解且有数据支撑的参数；每个参数改动都要有前后对比。
 > 2. 容器基线四件套：`MaxRAMPercentage=75` + `MaxMetaspaceSize` 封顶 + `MaxDirectMemorySize` 封顶 + JDK ≥8u191。
@@ -101,10 +103,10 @@
 
 | 变化点 | 版本 | 说明 |
 |--------|------|------|
-| G1 成为默认 GC | JDK 9（JEP 248）→ JDK 27（JEP 523） | 8 及以前 server 默认 Parallel GC；9–26 默认 G1（受限环境仍会选 Serial）；**JDK 27 起所有环境默认 G1**（含原 Serial 场景） |
+| G1 成为默认 GC | JDK 9（JEP 248）→ JDK 27（JEP 523） | 8 及以前 server 默认 Parallel GC；9–26 默认 G1（受限环境仍会选 Serial）；**JDK 27 起所有环境默认 G1**（含原 Serial 场景，见 [13 章附录](13-appendix-references.md)） |
 | CMS 废弃→移除 | JDK 9（JEP 291）→14（JEP 363） | UseConcMarkSweepGC 先警告后报错 |
 | 偏向锁默认禁用→废弃 | JDK 15（JEP 374） | 「偏向锁提速」结论已过时 |
-| ZGC 实验→正式 | JDK 11（JEP 333）→15（JEP 377） | 分代 ZGC 于 21 引入(JEP439)、23 成默认模式(JEP474) |
+| ZGC 实验→正式 | JDK 11（JEP 333）→15（JEP 377） | 分代 ZGC 于 21 引入(JEP439)、23 成默认模式(JEP474)（见 [13 章附录](13-appendix-references.md)） |
 | Shenandoah 分代转正 | JDK 25（JEP 521） | 25–27 默认仍单代；JEP 535（**28**）把默认改为分代，`satb` 模式被标记废弃并告警 |
 | 容器感知 | 8u131 实验内存感知 → 8u191+/JDK 10 完整感知（JDK-8146115） | 老版本是容器事故之源；JEP 298 与容器无关（旧稿误引） |
 | RMI 的分布式 GC 改动、字符串去重等微调 | 各版本不一 | 以 `jcmd PID VM.flags -all` 实测为准（`jcmd PID help` 列出可用命令） |
@@ -162,6 +164,13 @@
 | G1 禁忌 | 别配 Xmn/NewRatio；别把 PauseMillis 压到 <50ms |
 | MetaspaceSize 语义 | 回收触发水位线，不是初始容量 |
 | 版本硬事实 | G1 默认=9；CMS 移除=14；偏向锁禁用=15；分代 ZGC 默认=23 |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 158](https://openjdk.org/jeps/158)、[JEP 248](https://openjdk.org/jeps/248)、[JEP 271](https://openjdk.org/jeps/271)、[JEP 291](https://openjdk.org/jeps/291)、[JEP 298](https://openjdk.org/jeps/298)、[JEP 333](https://openjdk.org/jeps/333)、[JEP 363](https://openjdk.org/jeps/363)、[JEP 374](https://openjdk.org/jeps/374)、[JEP 377](https://openjdk.org/jeps/377)、[JEP 439](https://openjdk.org/jeps/439)、[JEP 474](https://openjdk.org/jeps/474)、[JEP 521](https://openjdk.org/jeps/521)、[JEP 523](https://openjdk.org/jeps/523)、[JEP 535](https://openjdk.org/jeps/535)
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

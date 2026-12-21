@@ -2,6 +2,8 @@
 [⬅️ 上一章](00-quick-index.md) · [📖 返回目录](README.md) · [➡️ 下一章](02-memory-regions.md)
 # 01 · 排查方法论与工具箱
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 生产排查四步法：**保现场 → 定症状 → 缩范围 → 验根因**；任何动作先想「会不会破坏现场」。
 > 2. 止血优先于根因：摘流量、重启、回滚都是合法手段，但止血前必须留证据。
@@ -309,6 +311,15 @@ asprof start $PID && sleep 30 && asprof stop -f /tmp/cpu.html $PID
 | 火焰图判据 | 横宽=占比，找平顶；栈不稳定/热点分散时替代 jstack |
 | RUNNABLE 陷阱 | socketRead0 等 native 阻塞也是 RUNNABLE，看栈顶定性 |
 | 工具矩阵口诀 | 趋势看监控、现场 jcmd、热点 profiler、深挖 MAT、动态 Arthas |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [Arthas 官方文档](https://arthas.aliyun.com/)
+- [async-profiler](https://github.com/async-profiler/async-profiler)
+- [JEP 421](https://openjdk.org/jeps/421)（finalize 废弃）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

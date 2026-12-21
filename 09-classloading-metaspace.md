@@ -2,6 +2,8 @@
 [⬅️ 上一章](08-thread-lock.md) · [📖 返回目录](README.md) · [➡️ 下一章](10-offheap-container.md)
 # 09 · 类加载与元空间：从双亲委派到 ClassLoader 泄漏
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 类生命周期五阶段：**加载→验证→准备→解析→初始化**。运行期类相关问题几乎都出在「加载」（找不到/冲突）和「初始化」（静态块抛异常）两步。
 > 2. **双亲委派**是防混乱的层级过滤：子加载器先问父辈，父辈管不了才自己来。破坏它的合法场景只有三类：SPI（线程上下文加载器）、容器隔离（Tomcat）、热替换。
@@ -189,6 +191,14 @@ jcmd $PID VM.classloader_stats | grep com.foo
 | 泄漏本质 | Class 钉住 Loader，Loader 被线程/缓存/SPI 钉住；MAT 引用链定位 |
 | 动态类三源 | Groovy 脚本、CGLIB 代理、反射 accessor 膨胀 |
 | 排查三板斧 | -Xlog:class+load(启动时开+轮转) / jcmd GC.class_stats(默认 FGC 慎用;JDK8 才需 UnlockDiagnosticVMOptions) / MAT Duplicate Classes；按加载器看 jcmd VM.classloader_stats |
+
+
+## 本章出处
+
+- [JEP 122](https://openjdk.org/jeps/122)（Metaspace）
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- Tomcat wiki《Memory Leaks - ClassLoader leaks》（cwiki.apache.org）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

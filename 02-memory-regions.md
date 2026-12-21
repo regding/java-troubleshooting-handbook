@@ -2,6 +2,8 @@
 [⬅️ 上一章](01-methodology-toolbox.md) · [📖 返回目录](README.md) · [➡️ 下一章](03-oom-scenarios.md)
 # 02 · JVM 运行时内存区域
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 线程私有：PC 寄存器、虚拟机栈、本地方法栈；线程共享：堆、方法区（JDK8+ 落地为元空间，使用本地内存）、运行时常量池、直接内存。
 > 2. 对象优先在 Eden 分配（TLAB 无锁分配），大对象直入老年代（G1 是 humongous 区），经历一次 Minor GC 年龄+1，动态年龄判定可提前晋升。
@@ -226,6 +228,14 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 | CodeCache 满 | 不报错、静默关编译、性能悬崖，监控水位而非等报错 |
 | 区域分流 | 先判区域（堆/元/堆外）再进对应章节，方向错全错 |
 | 逃逸分析 | 标量替换可消除小对象堆分配，是优化不是保证 |
+
+
+## 本章出处
+
+- Oracle《Java Virtual Machine Specification》运行时数据区章节（docs.oracle.com）
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 122](https://openjdk.org/jeps/122)（Metaspace）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 
