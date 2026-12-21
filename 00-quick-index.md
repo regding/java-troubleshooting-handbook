@@ -30,14 +30,14 @@
 
 | # | 症状 | 高概率原因 | 第一反应命令 | 详见 |
 |---|------|-----------|-------------|------|
-| A1 | 报错 `OutOfMemoryError: Java heap space` | 大对象查询/无界缓存/泄漏 | `-XX:+HeapDumpOnOutOfMemoryError` 的 dump + MAT | [03 §3.1](03-oom-scenarios.md) |
-| A2 | 报错 `OutOfMemoryError: Metaspace` / `Metadata GC Threshold` | 动态类生成失控（Groovy/CGLIB/反射） | `jcmd GC.class_stats` / MAT 查 ClassLoader 数量 | [03 §3.2](03-oom-scenarios.md)、[09](09-classloading-metaspace.md) |
+| A1 | 报错 `OutOfMemoryError: Java heap space` | 大对象查询/无界缓存/泄漏 | `-XX:+HeapDumpOnOutOfMemoryError` 的 dump + MAT | [03 §3.2](03-oom-scenarios.md) |
+| A2 | 报错 `OutOfMemoryError: Metaspace` / `Metadata GC Threshold` | 动态类生成失控（Groovy/CGLIB/反射） | JDK 11+ `jcmd VM.metaspace`+`VM.classloader_stats` / MAT 查 ClassLoader 数量（`GC.class_stats` 仅 JDK 8–13，14 弃用、15 移除） | [03 §3.3](03-oom-scenarios.md)、[09](09-classloading-metaspace.md) |
 | A3 | 报错 `unable to create new native thread` | 线程数暴涨（递归创建/线程池误用） | `jstack` + `ls /proc/<pid>/task \| wc -l` | [03 §3.5](03-oom-scenarios.md)、[08 §8.4](08-thread-lock.md) |
 | A4 | 报错 `Direct buffer memory` | Netty/NIO 堆外泄漏或超限 | `pmap` 对比增长 + Netty 泄漏检测开关 | [03 §3.6](03-oom-scenarios.md)、[10 §10.2](10-offheap-container.md) |
 | A5 | 报错 `GC overhead limit exceeded` | 堆快满且 GC 空转（98% 时间回收<2%） | 按 A1 处理（本质是堆 OOM 前兆） | [03 §3.7](03-oom-scenarios.md) |
 | A6 | 内存缓慢上涨、重启后复发，暂未 OOM | 缓存无淘汰策略 / 泄漏 / 元空间涨 | 隔天对比两份 dump（MAT 对比直方图） | [04](04-memory-leak.md) |
 | A7 | RSS 远大于 Xmx（容器里被 kill） | 堆外+元空间+线程栈超出容器 limit | `NMT summary` + 容器 memory limit 核对 | [10 §10.2-10.3](10-offheap-container.md) |
-| A8 | 进程突然消失、退出码 137 | K8s/Linux OOM Killer 杀进程 | `dmesg \| grep -i oom` + 容器 events | [10 §10.3](10-offheap-container.md) |
+| A8 | 进程突然消失、退出码 137 | 只说明死于 SIGKILL：OOMKilled/人工 kill -9/探针杀均可 | 先查 `kubectl describe pod`/events 与 cgroup v2 `memory.events` 的 `oom_kill`（`dmesg` 仅宿主机辅助，容器内通常无权限） | [10 §10.3](10-offheap-container.md) |
 
 ### B. GC 类
 
@@ -92,7 +92,7 @@
 
 ---
 
-## 五大症状决策流程图
+## 五张症状决策流程图
 
 ### 内存上涨 / OOM 怎么查
 
@@ -175,9 +175,9 @@ flowchart TD
 # ⚠️ 前置:与目标进程同用户(attach 权限);先 df -h 确认落盘空间(堆 dump 可达数十 GB);
 #    容器内 /tmp 可能是小 tmpfs 且重启即失,优先挂持久卷;dump 含敏感数据,传输/留存走合规通道
 INCIDENT_DIR=/tmp/incident-$(date +%m%d%H%M); mkdir -p "$INCIDENT_DIR"; cd "$INCIDENT_DIR" || exit 1
-df -h . 
+df -h . > df.txt
 # ① 进程基本盘（秒级）
-jcmd $PID VM.uptime; jcmd $PID VM.flags > vmflags.txt
+jcmd $PID VM.uptime > uptime.txt; jcmd $PID VM.flags > vmflags.txt
 jcmd $PID GC.heap_info > heapinfo.txt
 # ② 线程现场优先(无损、秒级,连抓 3 次)——先于长采样,避免现场演化丢失
 for i in 1 2 3; do jstack -l $PID > thread-dump-$i.txt; sleep 5; done

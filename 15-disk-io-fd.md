@@ -44,7 +44,7 @@ flowchart TD
 iostat -xz 1 5        # -x 扩展统计 -z 跳过无活动设备,间隔 1s 采 5 次
 vmstat 1 5            # 辅看:wa 列(iowait%)、bi/bo(块设备读写 KB/s),首行丢弃
 top -b -d 1 -n 2      # 看第二帧:%Cpu 的 wa 占比;进程级看 D 状态线程数
-ps -eo pid,stat,comm | awk '$2 ~ /^D/' | head   # 哪些进程有线程卡在 D 状态
+ps -eLo pid,tid,stat,comm | awk '$3 ~ /^D/' | head   # 线程级:哪些线程卡在 D 状态(-L 按线程列)
 ```
 
 关键列怎么读（`iostat -x` 设备行）：
@@ -93,7 +93,7 @@ ls /proc/$PID/fd | wc -l
 grep 'Max open files' /proc/$PID/limits    # 软/硬上限以进程实际值为准,不是当前 shell 的 ulimit
 ulimit -n                                   # 仅当前 shell 参考;systemd 服务看 LimitNOFILE、容器看运行时配置
 # ② 按目标聚合:泄漏的是哪类 fd
-ls -l /proc/$PID/fd | awk '{print $NF}' | sed 's/[0-9]*$//' | sort | uniq -c | sort -rn | head
+ls -l /proc/$PID/fd | awk '{print $NF}' | sed -E 's/\[[0-9]+\]/[]/' | sort | uniq -c | sort -rn | head  # socket:[12345] 归一化为 socket:[] 再聚合
 # ③ 有 lsof 时看明细(⚠️ lsof 扫全进程可能慢,生产慎用全量;优先 -p 限定进程)
 lsof -p $PID 2>/dev/null | awk '{print $5}' | sort | uniq -c | sort -rn   # TYPE 列:socket/REG/PIPE 等
 # ④ 持续观察:泄漏是单调涨,正常波动会回落

@@ -8,7 +8,7 @@
 
 > **📌 30 秒速览**
 > 1. **jstack / `jcmd Thread.print` 只列平台线程**：未挂载（parked）的虚拟线程不在里面。服务用了虚拟线程还只看 jstack，等于对绝大多数请求线程盲视——这是本章第一坑。
-> 2. 看虚拟线程用 **`jcmd $PID Thread.dump_to_file -format=json <文件>`**（JDK 21+）：按创建它的 executor/scope 分组列出全部虚拟线程。⚠️ JDK 21–24 的该 dump 不含锁/monitor 归属，查死锁仍要同时抓 `Thread.print -l`；JDK 25 起 dump 补了锁信息。
+> 2. 看虚拟线程用 **`jcmd $PID Thread.dump_to_file -format=json <文件>`**（JDK 21+）：按创建它的 executor/scope 分组列出全部虚拟线程。⚠️ JDK 21–24 的该 dump 不含锁/monitor 归属，查死锁仍要同时抓 `Thread.print -l`；JDK 25 起 dump 补了锁信息（可单份判读锁竞争），但仍不打印死锁信息（JDK-8356870），死锁判定仍需 `Thread.print -l`。
 > 3. **pinning（钉住）**：虚拟线程阻塞却不能从 carrier（载体平台线程）上卸载，carrier 被白占。JDK 21–23 在 `synchronized` 内阻塞会 pin；**JEP 491 在 JDK 24 修复**，24+ 只剩 native 帧等少数场景。
 > 4. pinning 检测靠 **JFR 事件 `jdk.VirtualThreadPinned`**（JDK 21+，默认启用、阈值 20ms）；`-Djdk.tracePinnedThreads` 只在 JDK 21–23 有效，JDK 24 已移除，写进新版启动脚本是死配置。
 > 5. 虚拟线程把瓶颈从「线程数」转移到**下游资源**：连接池、限流、文件描述符（15 章）。线程不要钱之后，无界并发会把连接池和下游先打爆。
@@ -47,8 +47,8 @@ flowchart LR
 | 属性 | 含义 | 默认 |
 |------|------|------|
 | `jdk.virtualThreadScheduler.parallelism` | carrier 池并行度 | 可用处理器数 |
-| `jdk.virtualThreadScheduler.maxPoolSize` | carrier 池上限 | 256 |
-| `jdk.virtualThreadScheduler.minRunnable` | 最少可运行 carrier 数 | 并行度的一半（向上取整） |
+| `jdk.virtualThreadScheduler.maxPoolSize` | carrier 池上限 | max(并行度, 256) |
+| `jdk.virtualThreadScheduler.minRunnable` | 最少可运行 carrier 数 | max(并行度/2, 1)（向下取整） |
 
 ⚠️ 调大 parallelism 只是抬高 pinning 的天花板、延迟 carrier 耗尽，不修复 pinning 本身；且 carrier 变多会放大对下游的并发冲击。
 
@@ -89,7 +89,7 @@ for i in 1 2 3; do jcmd $PID Thread.dump_to_file -format=json -overwrite /tmp/vt
 
 - JSON 按 **thread container**（创建虚拟线程的 executor / StructuredTaskScope）分组。先看哪一组数量异常膨胀——那通常就是失控的入口（如每请求新建虚拟线程去调慢下游、无超时）。
 - 按栈顶帧归类统计：大量停在同一 `socketRead` / 连接池 `acquire` / `park` 帧 = 共同等待目标，与 08 章「按栈顶分流」同一套读法，只是样本从几百平台线程变成几万虚拟线程，**必须用脚本聚合，不要肉眼翻**（jq 按 container 计数、按栈顶帧计数即可；具体字段随 JDK 版本演进，解析前先看一份样本结构）。
-- ⚠️ **JDK 21–24 的 dump_to_file 不含锁信息**：看到大量虚拟线程 BLOCKED 却查不到 monitor 归属时，回 ② 的 `Thread.print -l` 看 carrier 侧锁；JDK 25 起该 dump 含状态与锁信息（JDK-8356870），可单份判读。抓现场时把 JDK 版本与 dump 一起存档。
+- ⚠️ **JDK 21–24 的 dump_to_file 不含锁信息**：看到大量虚拟线程 BLOCKED 却查不到 monitor 归属时，回 ② 的 `Thread.print -l` 看 carrier 侧锁；JDK 25 起该 dump 含状态与锁信息，可单份判读锁竞争；但仍不打印死锁信息（JDK-8356870），死锁判定仍需 `Thread.print -l`。抓现场时把 JDK 版本与 dump 一起存档。
 - 三连拍对比：数量持续增长且栈顶不变 = 下游/资源耗尽型堆积；数量稳定但个别虚拟线程长期同栈 = 单点死等（无超时调用、等永不到来的通知）。
 
 ---
@@ -218,7 +218,7 @@ carrier 饥饿（starvation）指可运行的虚拟线程排队等 carrier，而
 
 > 本节只给答题骨架，细节见正文对应节。
 
-- **Q1 虚拟线程假死，jstack 为什么看不见？** 传统 dump 只列平台线程，parked 虚拟线程不在内；用 `Thread.dump_to_file -format=json`（JDK 21+）按 container 分组看全貌（§14.3）。追问锁归属：21–24 该 dump 无锁信息，需配 `Thread.print -l`；25 起含锁信息。
+- **Q1 虚拟线程假死，jstack 为什么看不见？** 传统 dump 只列平台线程，parked 虚拟线程不在内；用 `Thread.dump_to_file -format=json`（JDK 21+）按 container 分组看全貌（§14.3）。追问锁归属：21–24 该 dump 无锁信息，需配 `Thread.print -l`；25 起含锁信息可判锁竞争，但死锁信息仍不打印（JDK-8356870），死锁仍需 `Thread.print -l`。
 - **Q2 什么是 pinning，版本分界？** 阻塞不能卸载、carrier 被钉住；21–23 synchronized 内阻塞 pin，JEP 491 在 JDK 24 修复，24+ 只剩 native 帧等（§14.4）。追问检测：JFR `jdk.VirtualThreadPinned`（默认启用、20ms 阈值）；tracePinnedThreads 24 已移除。
 - **Q3 carrier 饥饿怎么判、怎么治？** CPU 不高吞吐塌、JSON dump 大量虚拟线程未调度；查 pinning 与 CPU 型任务占用，隔离后者、升级/换锁治前者，加并行度只是拖延（§14.1、§14.7）。
 - **Q4 虚拟线程下连接池怎么配？** 池大小按 DB 承受力、acquire 带超时、入口限流显式补闸门；海量 park 在 acquire 是资源耗尽不是线程不够（§14.6）。
@@ -231,7 +231,7 @@ carrier 饥饿（starvation）指可运行的虚拟线程排队等 carrier，而
 | 考点 | 一句话要点 |
 |------|-----------|
 | dump 分界 | jstack/Thread.print 只列平台线程；虚拟线程用 dump_to_file JSON（JDK 21+） |
-| 锁信息版本差 | dump_to_file 21–24 无锁归属需配 Thread.print -l；25 起含锁信息 |
+| 锁信息版本差 | dump_to_file 21–24 无锁归属需配 Thread.print -l；25 起含锁信息判锁竞争，死锁仍需 Thread.print -l（JDK-8356870） |
 | carrier | 执行虚拟线程的平台线程，池默认并行度=核数；top 看到的是 carrier 不是请求 |
 | pinning 定义 | 阻塞不能卸载、carrier 被钉住；少数 pin 即可停摆调度器 |
 | pinning 版本线 | 21–23 synchronized pin；JEP 491 于 JDK 24 修复；24+ 只剩 native 帧等 |

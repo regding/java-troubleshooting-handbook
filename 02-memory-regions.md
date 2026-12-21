@@ -167,7 +167,7 @@ Total: committed=XXXX KB  reserved=XXXX KB      # JVM 视角的总量
 - Thread (reserved=XXXMB #threads=N)             # 线程栈总量=Xss×N
 - Code (reserved=XXXMB #segments=N)              # JIT 代码缓存
 - GC (reserved=...)                              # GC 自身数据结构(G1大堆可达数百MB)
-- Internal / Other / Symbol                      # 直接内存等常混在 Internal
+- Internal / Other / Symbol                      # Unsafe.allocateMemory: JDK8 记 Internal,JDK11+ 记 Other（JDK-8199752）
 ```
 
 > 注意：NMT 不统计第三方 native 库（如压缩/图片库、Netty native epoll 等）的 malloc，所以 NMT Total 明显小于 RSS 时，缺口就在「非 JVM native 分配」里——用 pmap 排查（见 10 章）。
