@@ -173,7 +173,7 @@ flowchart TD
 
 ## 许可证
 
-双许可：文档内容（全部 .md）采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（署名后可自由分享、改编）；`tools/` 脚本采用 MIT。详见 [LICENSE](LICENSE)。
+双许可：文档内容（全部 .md）采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（署名后可自由分享、改编）；`tools/` 脚本采用 [MIT](LICENSE-MIT)。文档许可全文见 [LICENSE](LICENSE)。
 
 ---
 
