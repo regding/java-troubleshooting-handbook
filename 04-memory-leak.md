@@ -2,6 +2,8 @@
 [⬅️ 上一章](03-oom-scenarios.md) · [📖 返回目录](README.md) · [➡️ 下一章](05-gc-fundamentals.md)
 # 04 · 内存泄漏：判定、定位与经典模式
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. Java 有 GC 也有泄漏——泄漏的本质是「**仍然可达但不再使用**」的对象：GC 够得着（不是垃圾），业务用不上（白占内存）。
 > 2. 判定标准不是「内存高」，而是 **FGC 后老年代不回落 + 多次 dump 对比持续单调上涨**。缓存类应用要区分「缓存增长」与「真泄漏」。
@@ -172,6 +174,13 @@ JFR 辅助：开启 OldObjectSample 事件（profile 档默认开）记录「长
 | 轻量替代 | histo 定时采样 + Arthas vmtool 读缓存 size + JFR OldObjectSample |
 | Caffeine 防漏 | 上限+过期+淘汰把风险变配置问题；weigher=0 是隐形坑 |
 | 举证第三方 | 引用链截图+issue 检索+最小复现+替换验证四步闭环 |
+
+
+## 本章出处
+
+- [Eclipse MAT 官方文档](https://eclipse.dev/mat/)
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

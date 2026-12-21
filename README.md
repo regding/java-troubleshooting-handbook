@@ -1,12 +1,14 @@
 # Java 生产问题排查手册
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: CC BY 4.0 + MIT](https://img.shields.io/badge/License-CC%20BY%204.0%20%2B%20MIT-blue.svg)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-8%2F11%2F17%2F21%2F25-brightgreen)](https://openjdk.org/)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)]()
 
 > **定位**：面向生产环境的 Java 问题排查与解决方案手册。以 JVM 相关问题为主（内存、GC、CPU、线程、类加载、堆外/容器），按「**症状 → 定位 → 原理 → 解决**」四段式组织，既可当**应急快查手册**（线上出事时直接翻），也可当**体系化教程**（平时系统学）。
 >
 > **适用人群**：1 年以上 Java 后端工程师；对 JVM 有基本概念（堆/栈/GC 名词），但遇到线上问题不知道从哪下手，或知道工具却讲不清原理的工程师。
+>
+> **版本口径**：徽章中的 JDK 8/11/17/21/25 是正文主讲的 LTS 基线；JDK 26/27 的默认变化（如 JDK 27 全环境默认 G1）单列在 [13 章附录](13-appendix-references.md)，每章章首亦有主讲版本与核实日期。
 
 ---
 
@@ -107,24 +109,30 @@ flowchart TD
 
 | 文件 | 行数 | 状态 |
 |------|------|------|
-| README.md | 158 | ✅ 完成|
-| 00-quick-index.md | 203 | ✅ 完成（含 5 张决策流程图）|
-| 01-methodology-toolbox.md | 316 | ✅ 完成|
-| 02-memory-regions.md | 233 | ✅ 完成|
-| 03-oom-scenarios.md | 292 | ✅ 完成|
-| 04-memory-leak.md | 179 | ✅ 完成|
-| 05-gc-fundamentals.md | 227 | ✅ 完成|
-| 06-gc-tuning.md | 248 | ✅ 完成|
-| 07-cpu-hot.md | 196 | ✅ 完成|
-| 08-thread-lock.md | 298 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
-| 09-classloading-metaspace.md | 196 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
-| 10-offheap-container.md | 241 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
-| 11-production-cases.md | 178 | ✅ 完成（10 个典型故障场景+方法论）|
-| 12-jvm-flags.md | 169 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
-| 13-appendix-references.md | 89 | ✅ 完成（联网核实版本事实+来源索引）|
-| 合并版完整文件 | 3170 | ✅ 已生成|
+| README.md | 175 | ✅ 完成|
+| 00-quick-index.md | 212 | ✅ 完成（含 5 张决策流程图）|
+| 01-methodology-toolbox.md | 327 | ✅ 完成|
+| 02-memory-regions.md | 243 | ✅ 完成|
+| 03-oom-scenarios.md | 302 | ✅ 完成|
+| 04-memory-leak.md | 188 | ✅ 完成|
+| 05-gc-fundamentals.md | 236 | ✅ 完成|
+| 06-gc-tuning.md | 258 | ✅ 完成|
+| 07-cpu-hot.md | 206 | ✅ 完成|
+| 08-thread-lock.md | 308 | ✅ 完成（状态机/死锁/线程池/暴涨/锁竞争/假死）|
+| 09-classloading-metaspace.md | 206 | ✅ 完成（双亲委派/Metaspace/泄漏/CNFE-NCDFE）|
+| 10-offheap-container.md | 252 | ✅ 完成（NMT/OOMKilled/throttling/Netty）|
+| 11-production-cases.md | 186 | ✅ 完成（10 个典型故障场景+方法论）|
+| 12-jvm-flags.md | 178 | ✅ 完成（参数表/容器基线/黑名单/版本变化）|
+| 13-appendix-references.md | 98 | ✅ 完成（联网核实版本事实+来源索引）|
+| 合并版完整文件 | 3313 | ✅ 已生成|
 
-全库章节合计 **3,051 行**（14 章，README 157 行，合并版 3169 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+全库章节合计 **3,200 行**（14 章，README 175 行，合并版 3313 行）、**36 张 mermaid 图**（章节 34 张 + README 2 张），全部章节按统一结构交付。
+
+---
+
+## 姊妹库
+
+- [java-interview-prep](https://github.com/regding/java-interview-prep)：Java 后端资深工程师/架构师面试复习宝典（34 章）。本手册是生产排查的事实权威源；面试答题框架与系统化复习见姊妹库。
 
 ---
 
@@ -143,10 +151,19 @@ flowchart TD
 - Mermaid 图中的中文节点/子图名必须加双引号
 - 案例需注明出处（公开技术社区博客/官方文档）；综合案例须标注「综合」且数字标示意
 - 版本号以 OpenJDK JEP 页面与 GitHub Releases API 为准
+- 勘误规范：事实错误请附章节与行号、原文、正确说法及出处链接（官方文档/JEP/release 页优先）；命令类问题请附 JDK 版本与实际输出。无出处的「我记得」不作为改稿依据。
+
+## 勘误与反馈
+
+发现事实错误、命令照做出错或版本过期，请提 Issue：标题注明章节，内容附行号、原文、你的 JDK/工具版本与出处链接。确认属实的勘误会记入 [CHANGELOG.md](CHANGELOG.md)。
+
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证
 
-本项目采用 [MIT 许可证](LICENSE)，可自由使用、修改和分发。
+双许可：文档内容（全部 .md）采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（署名后可自由分享、改编）；`tools/` 脚本采用 MIT。详见 [LICENSE](LICENSE)。
 
 ---
 

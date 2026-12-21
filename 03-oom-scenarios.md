@@ -2,6 +2,8 @@
 [⬅️ 上一章](02-memory-regions.md) · [📖 返回目录](README.md) · [➡️ 下一章](04-memory-leak.md)
 # 03 · OOM 场景全景：7 种溢出的定位与解决
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. OOM 不是一种病，是七种病共用一个名字——`OutOfMemoryError:` 后面的短语才是病灶：heap space / Metaspace / native thread / Direct buffer / GC overhead / Compressed class space / requested array size；signal 类进程崩溃不是 OOM（HotSpot 的 OOM reason 没有 signal 后缀），走 §3.9 的 hs_err 分析。
 > 2. 第一动作永远是**拿到报错全文和 dump**：启动参数兜底 `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=... -XX:+ExitOnOutOfMemoryError`（容器环境建议加 Exit 让 K8s 重建）。
@@ -285,6 +287,14 @@ hs_err 文件五步读法：①头部 error 信息 → ②`# Problematic frame`�
 | GC overhead limit | 98%/2% 保护性报警=heap space 前兆，禁用保护等于掩耳盗铃 |
 | array size 超限 | 纯 int 计算溢出 bug，与内存配置无关 |
 | hs_err 五步读法 | 错误头→Problematic frame→线程→内存区→VM_Operation |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- [JEP 416](https://openjdk.org/jeps/416)（reimplement reflection，DirectBuffer 相关背景）
+- OpenJDK Bug Database（bugs.openjdk.org）中正文引用的 JDK- 编号条目
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

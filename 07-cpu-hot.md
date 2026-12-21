@@ -2,6 +2,8 @@
 [⬅️ 上一章](06-gc-tuning.md) · [📖 返回目录](README.md) · [➡️ 下一章](08-thread-lock.md)
 # 07 · CPU 飙高：定位四步法与高频根因
 
+> 主讲版本：JDK 8/11/17/21/25（差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **📌 30 秒速览**
 > 1. 先分清 `us`（应用+GC，含用户态自旋 CAS/pause）/`sy`（内核：系统调用/futex 唤醒/上下文切换）/`wa`（IO 等待）：us 高走「top -Hp → printf 十六进制 → jstack 对号」标准链路；sy 高查上下文切换与系统调用。
 > 2. jstack 单帧不可信——线程栈时刻在变，**三连拍（间隔 5s）对比**或直接 async-profiler 火焰图才有统计意义。
@@ -189,6 +191,14 @@ Java 侧常见根因：
 | epoll 空转 | 单核满+epollWait 栈顶+Selector 异常，升级 JDK/Netty |
 | cs 异常阈值 | 数十万/秒必查；voluntary 查锁 IO，nonvoluntary 查配额 |
 | 容器前提 | 先排除 cgroup throttling 再进应用排查（10 章） |
+
+
+## 本章出处
+
+- [async-profiler](https://github.com/async-profiler/async-profiler)
+- [Arthas 官方文档](https://arthas.aliyun.com/)
+- Linux man-pages：top/pidstat/vmstat（man7.org）
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 

@@ -1,6 +1,20 @@
+双许可说明
+==========
+
+本仓库采用双许可：
+
+1. 文档内容（全部 .md 文件，包括 README、各章节与合并版）采用
+   Creative Commons Attribution 4.0 International（CC BY 4.0）许可：
+   https://creativecommons.org/licenses/by/4.0/
+   你可以自由分享、改编，但须给出适当署名、提供许可链接，并标明是否作了修改。
+
+2. tools/ 目录下的脚本采用 MIT 许可证，全文如下。
+
+---
+
 MIT License
 
-Copyright (c) 2026
+Copyright (c) 2026 regding
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

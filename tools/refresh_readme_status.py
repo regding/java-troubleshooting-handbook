@@ -61,7 +61,7 @@ readme, n3 = re.subn(
 
 # 4) 合计行：章数/行数/图数全部按实测
 chapter_lines = sum(stats.values())
-m4 = re.search(r"^全库合计.*$", readme, flags=re.M)
+m4 = re.search(r"^全库章节合计.*$", readme, flags=re.M)
 if m4:
     readme = readme.replace(
         m4.group(0),

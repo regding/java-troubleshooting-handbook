@@ -2,6 +2,8 @@
 [📖 返回目录](README.md) · [➡️ 下一章](01-methodology-toolbox.md)
 # 00 · 快速索引：症状 → 定位 → 解决 路由表
 
+> 主讲版本：JDK 8/11/17/21/25（命令差异处注明，JDK 27 默认变化见 [13 章附录](13-appendix-references.md)）；核实日期：2026-12-21
+
 > **本章定位**：整本手册的入口。线上出问题时，从这里按症状找到「第一反应动作」和对应章节。
 >
 > **📌 30 秒速览**
@@ -196,6 +198,13 @@ top -b -H -d 1 -n 2 -p $PID > top-hp.txt
 | us vs sy | us 高查应用（含 GC 与用户态自旋 CAS/pause）；sy 高查系统调用/futex 唤醒/上下文切换 |
 | 假死三连拍 | jstack 每 5 秒抓一次连抓 3 次，看线程状态演化而不是单帧 |
 | 现场落盘 | 所有诊断输出先写文件再分析，避免处置动作覆盖证据 |
+
+
+## 本章出处
+
+- Oracle《Java Platform, Standard Edition Tools Reference》与《HotSpot Virtual Machine Garbage Collection Tuning Guide》（docs.oracle.com）
+- 各症状对应章节的「本章出处」
+- 本章阈值/量级数字（如有）为生产经验量级，非官方默认值，适用条件见正文；官方默认值以对应版本文档为准。
 
 ---
 
